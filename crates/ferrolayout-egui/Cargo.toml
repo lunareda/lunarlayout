@@ -1,0 +1,15 @@
+[package]
+name = "ferrolayout-egui"
+description = "Standalone egui widget for viewing chip layouts with stippled layers, cell hierarchy, rulers, and DRC markers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+egui.workspace = true
+ferrolayout.workspace = true
+
+[lints]
+workspace = true

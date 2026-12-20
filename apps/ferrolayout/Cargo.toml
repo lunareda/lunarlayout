@@ -1,0 +1,26 @@
+[package]
+name = "ferrolayout-app"
+description = "FerroLayout, a standalone IC layout viewer and headless SVG/PNG renderer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "ferrolayout"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["accesskit", "default_fonts", "glow", "x11", "wayland", "persistence"] }
+egui.workspace = true
+ferrolayout.workspace = true
+ferrolayout-egui.workspace = true
+rfd = "0.15"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
