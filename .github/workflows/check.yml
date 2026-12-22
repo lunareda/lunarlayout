@@ -80,4 +80,4 @@ jobs:
           cargo xtask brand-check --commits "$range"
 
       - name: Browser build
-        run: cargo check --target wasm32-unknown-unknown -p ferrolayout -p ferrolayout-engine -p ferrolayout-egui
+        run: cargo check --target wasm32-unknown-unknown -p ferrolayout -p ferrolayout-verify -p ferrolayout-engine -p ferrolayout-egui

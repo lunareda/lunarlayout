@@ -12,6 +12,7 @@ rust-version = "1.88"
 [workspace.dependencies]
 # internal
 ferrolayout = { path = "crates/ferrolayout" }
+ferrolayout-verify = { path = "crates/ferrolayout-verify" }
 ferrolayout-engine = { path = "crates/ferrolayout-engine" }
 ferrolayout-egui = { path = "crates/ferrolayout-egui" }
 

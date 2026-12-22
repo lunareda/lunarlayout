@@ -4,7 +4,28 @@
 The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-plan.md),
 [ADR 0001](./adr/0001-layout-editor.md).
 
-## Last completed slice: 3, layout tools (2026-12-22)
+## Last completed slice: 4, checks (2026-12-22)
+- **`ferrolayout-verify`** is FerroSchem's `crates/verify`, moved here: DRC with Magic or KLayout, LVS
+  with Magic and Netgen or KLayout, extraction with Magic. FerroSchem uses it from here now. The app
+  that hosts it says where the programs are (`ToolLookup`); `SystemLookup` finds them, and the PDKs, in
+  the environment, the login shell's and the usual folders.
+- **In the app:** the Checks panel. A check runs on a copy of the drawing, saved or not, so one can go
+  on drawing; it can be stopped, and a result says when the layout has changed since. A violation is
+  shown on the drawing with a click. The schematic side of LVS is a SPICE netlist, chosen, dropped on
+  the window or given with `--netlist`.
+- **On the command line:** `ferrolayout drc`, `lvs` and `pex`, with the exit codes of FerroSchem's.
+- **The same reports in both apps:** compared field by field for sky130A (clean, broken rules, a wrong
+  width, extraction), gf180mcuD (LVS with KLayout) and ihp-sg13g2 (DRC with both).
+- Fixed with it: markers of a `.lyrdb` file were drawn a thousand times too small and not where their
+  cell is placed; a wrong path in `MAGIC_BIN` and the like is reported, no other program is used.
+- Tried on screen with the local agent in both desktop apps, and in the browser over `sim-bridge`. That
+  led to: extraction no longer counts a wire's capacitor with a remark behind it (`; **FLOATING`) as a
+  device, and after a stopped or failed check the panel says that a listed result is from an earlier run.
+
+Known limits: an LVS difference is a line of text, not yet a place on the drawing (slice 6); a packed
+`.gds.gz` can be checked in the app, but not from the command line.
+
+## Slice 3, layout tools (2026-12-22)
 - **Polygon operations** (`crates/ferrolayout/src/region.rs`, on the `i_overlay` crate): union,
   intersection, difference, exclusive or, grow and shrink. Results stay on the grid when the shapes
   are on it, and a hole is joined to the outline by a cut. Compared with KLayout on 40 sets of random
@@ -64,7 +85,7 @@ the next start.
 - FerroSchem builds on these crates without a change, and its layout tests pass (tried in a copy). It
   stays on `v0.1.1`.
 
-## Next: slice 4
+## Next: slice 5, live DRC
 See [editor-plan.md](./editor-plan.md).
 
 ## The viewer (2026-12-20)

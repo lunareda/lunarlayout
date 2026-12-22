@@ -46,7 +46,7 @@ mod writers;
 use readers::xml;
 pub use readers::{gds, lyp, lyrdb, mag};
 use view::geom;
-pub use view::{devices, display, hier, net, path, query, render, section};
+pub use view::{devices, display, hier, markers, net, path, query, render, section};
 
 pub use devices::{Gate, Gates, find_gates};
 pub use display::{DisplayItem, DisplayList, DisplayOptions, build_display};
@@ -56,6 +56,7 @@ pub use hier::{ChildSummary, Hierarchy, LayerCount};
 pub use lyp::{LayerStyle, StipplePattern, parse_lyp};
 pub use lyrdb::{Marker, MarkerDb, MarkerShape, parse_lyrdb};
 pub use mag::{MagCell, load_mag, parse_mag};
+pub use markers::{PlacedMarkers, place_markers};
 pub use model::{
     ArraySpec, BBox, Cell, CellRef, ItemId, Layer, LayerId, Layout, PathEnds, Point, Shape,
     ShapeKind, Transform,

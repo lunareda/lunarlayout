@@ -7,7 +7,7 @@ use std::path::Path;
 
 use ferrolayout::mag::MAX_MAG_BYTES;
 use ferrolayout::{
-    DisplayOptions, LayerStyle, Layout, MAX_GDS_BYTES, MarkerShape, RenderOptions, build_display,
+    DisplayOptions, LayerStyle, Layout, MAX_GDS_BYTES, Marker, RenderOptions, build_display,
     load_mag, parse_gds, parse_lyp, parse_lyrdb, parse_mag, render_png, render_svg,
 };
 use ferrolayout_engine::Editor;
@@ -33,6 +33,8 @@ pub enum AppError {
     Layout(#[from] ferrolayout::LayoutError),
     #[error("{0}")]
     Edit(#[from] ferrolayout_engine::EditError),
+    #[error("{0}")]
+    Check(#[from] ferrolayout_verify::VerifyError),
     #[error("{0}")]
     Usage(String),
 }
@@ -116,16 +118,10 @@ pub fn load_lyp_file(path: &Path) -> Result<Vec<LayerStyle>, AppError> {
     Ok(parse_lyp(&text)?)
 }
 
-/// Load KLayout marker shapes from a `.lyrdb` file.
-pub fn load_lyrdb_file(path: &Path) -> Result<Vec<MarkerShape>, AppError> {
+/// Load KLayout markers from a `.lyrdb` file.
+pub fn load_lyrdb_file(path: &Path) -> Result<Vec<Marker>, AppError> {
     let bytes = read_bounded(path, MAX_TEXT_BYTES)?;
-    let text = String::from_utf8_lossy(&bytes);
-    let db = parse_lyrdb(&text)?;
-    let mut markers = Vec::new();
-    for item in db.markers {
-        markers.extend(item.shapes);
-    }
-    Ok(markers)
+    Ok(parse_lyrdb(&String::from_utf8_lossy(&bytes))?.markers)
 }
 
 /// Run a list of `{ "id", "params" }` commands on a layout and save the result to `output`. Returns

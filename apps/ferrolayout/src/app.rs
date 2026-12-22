@@ -2,25 +2,30 @@
 //! Standalone desktop egui application hosting `ferrolayout-egui`.
 
 mod ask;
+mod bars;
 
 use std::path::PathBuf;
 
 use egui::{Color32, Key, Modifiers, RichText, ViewportCommand};
-use ferrolayout::tech::builtin::PROFILES;
 use ferrolayout::{
     DisplayOptions, LayerStyle, RenderOptions, build_display, render_png, render_svg,
 };
 use ferrolayout_egui::{
     LayoutCommand, LayoutView, LayoutViewState, LayoutViewStyle, NoopControlSink, cell_tools,
-    cell_tree, edit_tools, item_panel, layer_list_with_counts, view_tools,
+    cell_tree, edit_tools, item_panel, layer_list_with_counts,
 };
 
 use ask::{Ask, Next};
 
+use crate::checks::Checks;
+use crate::checks::panel::Asked;
 use crate::document::Document;
 use crate::io::{AppError, load_lyp_file, load_lyrdb_file};
 use crate::recovery::{Left, Recovery};
 use crate::save::write_file;
+
+/// Where the settings of the checks are kept from one run to the next.
+pub const CHECKS_KEY: &str = "checks";
 
 /// Top-level standalone FerroLayout desktop application state.
 pub struct FerroLayoutApp {
@@ -44,6 +49,7 @@ pub struct FerroLayoutApp {
     recovery: Recovery,
     /// Unsaved work of earlier runs, not opened or discarded yet.
     left: Vec<Left>,
+    pub checks: Checks,
 }
 
 impl FerroLayoutApp {
@@ -53,6 +59,7 @@ impl FerroLayoutApp {
         initial_lyp: Option<PathBuf>,
         initial_lyrdb: Option<PathBuf>,
         recovery: Recovery,
+        checks: Checks,
     ) -> Self {
         let mut app = Self {
             doc: None,
@@ -70,6 +77,7 @@ impl FerroLayoutApp {
             title: String::new(),
             left: recovery.left(),
             recovery,
+            checks,
         };
         if let Some(path) = initial_layout {
             app.show(Document::open(&path));
@@ -93,6 +101,7 @@ impl FerroLayoutApp {
                     doc.styles = std::mem::take(&mut prev.styles);
                 }
                 self.view.reset();
+                self.checks.forget();
                 self.doc = Some(doc);
                 self.status_error = None;
                 true
@@ -217,7 +226,7 @@ impl FerroLayoutApp {
         match load_lyrdb_file(&path) {
             Ok(markers) => {
                 if let Some(doc) = &mut self.doc {
-                    doc.markers = markers;
+                    doc.mark(&markers);
                     self.view.active_marker = None;
                     self.view.show_markers = true;
                     self.status_error = None;
@@ -310,6 +319,7 @@ impl FerroLayoutApp {
             match ext.as_str() {
                 "lyp" => self.open_lyp(path),
                 "lyrdb" => self.open_lyrdb(path),
+                "spice" | "sp" | "cir" | "cdl" => self.checks.compare_with(&path),
                 _ => self.request(ctx, Next::Open(Some(path))),
             }
         }
@@ -327,127 +337,6 @@ impl FerroLayoutApp {
         } else if take(Modifiers::COMMAND, Key::O) {
             self.request(ctx, Next::Open(None));
         }
-    }
-
-    fn file_controls(&mut self, ui: &mut egui::Ui) {
-        let ctx = ui.ctx().clone();
-        crate::brand::mark(ui, 18.0);
-        let names = PROFILES.iter().map(|p| (p.name, Some(p.name)));
-        ui.menu_button("New", |ui| {
-            for (label, pdk) in names.chain([("Without a PDK", None)]) {
-                if ui.button(label).clicked() {
-                    ui.close_menu();
-                    self.request(&ctx, Next::New(pdk));
-                }
-            }
-        })
-        .response
-        .on_hover_text("Start an empty layout with the layers and rules of a PDK");
-        if ui.button("Open...").clicked() {
-            self.request(&ctx, Next::Open(None));
-        }
-        let modified = self.doc.as_ref().is_some_and(Document::is_modified);
-        if self.doc.is_some() {
-            if ui
-                .add_enabled(modified, egui::Button::new("Save"))
-                .clicked()
-            {
-                self.save(&ctx, false, false, None);
-            }
-            if ui.button("Save As...").clicked() {
-                self.save(&ctx, true, false, None);
-            }
-        }
-        if ui.button("Layer Map (.lyp)").clicked()
-            && let Some(path) = rfd::FileDialog::new()
-                .add_filter("Layer Properties", &["lyp"])
-                .pick_file()
-        {
-            self.open_lyp(path);
-        }
-        if self.doc.is_some() {
-            if ui.button("Markers (.lyrdb)").clicked()
-                && let Some(path) = rfd::FileDialog::new()
-                    .add_filter("Marker Database", &["lyrdb"])
-                    .pick_file()
-            {
-                self.open_lyrdb(path);
-            }
-            if ui.button("Export SVG/PNG").clicked() {
-                self.export_dialog();
-            }
-        }
-    }
-
-    fn view_controls(&mut self, ui: &mut egui::Ui) {
-        ui.separator();
-        if ui.button("Fit").on_hover_text("Fit cell (F)").clicked() {
-            self.view.fit();
-        }
-        ui.checkbox(&mut self.view.show_grid, "Grid");
-        view_tools(ui, &mut self.view, &mut NoopControlSink);
-        ui.separator();
-        ui.label(RichText::new("Depth").small());
-        for (label, depth) in [
-            ("0", Some(0)),
-            ("1", Some(1)),
-            ("2", Some(2)),
-            ("All", None),
-        ] {
-            if ui
-                .selectable_label(self.view.max_depth == depth, label)
-                .clicked()
-            {
-                self.view.max_depth = depth;
-            }
-        }
-        if let Some(doc) = &self.doc
-            && !doc.markers.is_empty()
-        {
-            ui.separator();
-            let count = doc.markers.len();
-            let dbu = doc.editor.layout().dbu_um;
-            ui.checkbox(&mut self.view.show_markers, format!("DRC ({count})"));
-            if ui.small_button("<").clicked() {
-                self.view.step_marker(&doc.markers, -1, dbu);
-            }
-            if let Some(active) = self.view.active_marker {
-                ui.label(RichText::new(format!("{}/{count}", active + 1)).small());
-            }
-            if ui.small_button(">").clicked() {
-                self.view.step_marker(&doc.markers, 1, dbu);
-            }
-        }
-        ui.separator();
-        ui.checkbox(&mut self.show_layers, "Layers");
-        ui.checkbox(&mut self.view.show_hierarchy, "Cells");
-        let other = if self.dark_mode { "Light" } else { "Dark" };
-        if ui.small_button(other).clicked() {
-            self.dark_mode = !self.dark_mode;
-        }
-    }
-
-    fn status_line(&self) -> String {
-        let mut parts = Vec::new();
-        if let Some(doc) = &self.doc {
-            let file = doc
-                .path
-                .as_ref()
-                .map_or_else(|| doc.name(), |p| p.display().to_string());
-            let changed = if doc.is_modified() { " (unsaved)" } else { "" };
-            parts.push(format!("{file}{changed}"));
-            parts.push(doc.editor.cell().to_owned());
-        }
-        if let Some((x, y)) = self.last_hover_um {
-            parts.push(format!("{x:.3}, {y:.3} um"));
-        }
-        parts.extend(self.last_info.clone());
-        if self.last_truncated {
-            parts.push("Zoom in to see every shape".to_owned());
-        }
-        let error = self.last_view_error.as_ref().or(self.status_error.as_ref());
-        parts.extend(error.map(|e| format!("Error: {e}")));
-        parts.join("   ")
     }
 
     /// The layout with its panels. Returns what the user did.
@@ -470,6 +359,7 @@ impl FerroLayoutApp {
                 }
             });
         });
+        let mut asked = None;
         let mut picked = None;
         // Also for a width kept from an earlier run: the drawing must have room.
         let most = ctx.screen_rect().width() / 3.0;
@@ -490,6 +380,12 @@ impl FerroLayoutApp {
                         &mut self.view.hierarchy_panel,
                     );
                 });
+        }
+        if self.checks.open {
+            egui::SidePanel::left("ferrolayout_checks")
+                .default_width(300.0)
+                .max_width(most)
+                .show(ctx, |ui| asked = self.checks.show(ui, doc));
         }
         if self.show_layers {
             egui::SidePanel::right("ferrolayout_layers")
@@ -514,6 +410,28 @@ impl FerroLayoutApp {
             self.view
                 .edit
                 .push("layout.cell.open", serde_json::json!({ "name": name }));
+        }
+        match asked {
+            Some(Asked::Show {
+                cell,
+                place,
+                marker,
+            }) => {
+                if cell != editor.cell() {
+                    let open = serde_json::json!({ "name": cell });
+                    self.view.edit.push("layout.cell.open", open);
+                }
+                self.view.show_marker(place, marker);
+            }
+            Some(Asked::SaveNetlist(text)) => {
+                let name = format!("{}.spice", editor.cell());
+                let dialog = rfd::FileDialog::new().set_file_name(name);
+                if let Some(path) = dialog.add_filter("SPICE netlist", &["spice"]).save_file() {
+                    let saved = write_file(&path, text.as_bytes());
+                    self.status_error = saved.err().map(|e| format!("Not saved. {e}"));
+                }
+            }
+            None => {}
         }
         let markers = if editor.cell() == doc.marked_cell {
             &doc.markers[..]
@@ -571,6 +489,11 @@ impl eframe::App for FerroLayoutApp {
             self.title = title;
         }
 
+        if self.checks.poll(ctx, self.doc.as_mut()) {
+            self.view.active_marker = None;
+            self.view.show_markers = true;
+        }
+
         egui::TopBottomPanel::top("ferrolayout_toolbar").show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
                 self.file_controls(ui);
@@ -611,6 +534,10 @@ impl eframe::App for FerroLayoutApp {
         if self.doc.as_ref().is_some_and(Document::is_modified) {
             ctx.request_repaint_after(again);
         }
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        eframe::set_value(storage, CHECKS_KEY, &self.checks.settings);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

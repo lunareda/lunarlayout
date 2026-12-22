@@ -14,12 +14,12 @@ passes its checks. The hours are estimates, corrected in [STATUS.md](./STATUS.md
 | 1 | **Safe core.** Lossless GDSII reading and writing; item ids; `ferrolayout-engine` with commands, selection, undo and batches; `ferrolayout exec` | Real cell libraries of three PDKs compare equal in KLayout after open and save | Done |
 | 2 | **Editing on the canvas.** Select, move, stretch, copy, delete; draw boxes, polygons, paths, labels; place cells; edit in place; save, unsaved-work prompt. The same widget in the FerroLayout app and in FerroSchem | A cell is drawn from nothing, saved and opened in KLayout | Done |
 | 3 | **Layout tools.** Boolean operations, paint and erase, sizing, align, vias from the technology, path routing by layer, new layout from a PDK | An inverter drawn with these passes the PDK's DRC | Done |
-| 4 | **Checks.** `ferrolayout-verify` moved over; DRC, LVS and extraction in both apps; results on the canvas | The same reports in both apps | 2-3 |
+| 4 | **Checks.** `ferrolayout-verify` moved over; DRC, LVS and extraction in both apps; results on the canvas | The same reports in both apps | Done |
 | 5 | **Live DRC** for width, spacing, enclosure and area on sky130A, gf180mcu and ihp-sg13g2 | No finding that the PDK's deck does not share on the test cells; known gaps listed | 2-4 |
 | 6 | **Schematic and layout together.** Cross-probing by net and device; place the devices of a schematic | Pick a net on one side, see it on the other | 1-2 |
 | 7 | **Release pass.** Desktop on three systems, web, phone; docs; tag `v0.2.0`; switch FerroSchem | Gates below | 2-3 |
 
-The open slices are about 7 to 12 agent hours. What takes days is the people's part, so it starts early:
+The open slices are about 5 to 9 agent hours. What takes days is the people's part, so it starts early:
 
 - **The owner tries each slice** when it is ready, from slice 2 on. Using the editor for real layout
   work finds what tests do not, and its findings go before the next slice.

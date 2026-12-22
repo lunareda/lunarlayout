@@ -11,10 +11,12 @@ Part of the FerroEDA suite alongside FerroSchem and FerroWave.
   spatial index / hit-testing / snapping, and headless SVG/PNG export (`wasm32`-clean).
 - `crates/ferrolayout-engine` — editing: one command registry with selection, undo and batches, for
   the canvas, scripts and agents alike (`wasm32`-clean).
+- `crates/ferrolayout-verify` — DRC, LVS and extraction through Magic, KLayout and Netgen with the PDKs' own
+  rules (all but the runner is `wasm32`-clean).
 - `crates/ferrolayout-egui` — reusable `egui` layout canvas widget with drawing tools, KLayout stipple fills,
   adaptive micrometre grid, scale bar, box-zoom, interactive distance rulers, shape inspector,
   searchable layer panel, and cell hierarchy browser (`wasm32`-clean).
-- `apps/ferrolayout` — standalone desktop editor and headless CLI (`inspect` / `render` / `exec`).
+- `apps/ferrolayout` — standalone desktop editor and headless CLI (`inspect` / `render` / `exec` / `drc` / `lvs` / `pex`).
 - `xtask` — workspace maintenance checks (`layers`, `brand-check`, `ui-components`, `headers`).
 
 ## Quick start
@@ -36,6 +38,11 @@ cargo run --release --bin ferrolayout -- exec --commands edits.json -o new.gds
 # An inverter with the wires and vias of sky130A
 cargo run --release --bin ferrolayout -- exec --pdk sky130A \
   --commands examples/inverter-sky130A.json -o inverter.gds
+
+# Checks with the PDK's own rules; Magic, KLayout and Netgen must be installed, and $PDK_ROOT set
+cargo run --release --bin ferrolayout -- drc inverter.gds
+cargo run --release --bin ferrolayout -- lvs inverter.gds inverter.spice
+cargo run --release --bin ferrolayout -- pex inverter.gds -o extracted.spice
 ```
 
 What comes next for the editor: [`plan/editor-plan.md`](plan/editor-plan.md).

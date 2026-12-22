@@ -6,6 +6,7 @@ pub mod devices;
 pub mod display;
 pub(crate) mod geom;
 pub mod hier;
+pub mod markers;
 pub mod net;
 pub mod path;
 pub mod query;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Standalone FerroLayout binary: desktop GUI viewer and headless `inspect`, `render` and `exec` CLI.
+//! Standalone FerroLayout binary: the desktop app, and `inspect`, `render`, `exec`, `drc`, `lvs` and
+//! `pex` on the command line.
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -11,6 +12,7 @@
 
 mod app;
 mod brand;
+mod checks;
 mod document;
 mod io;
 mod recovery;
@@ -20,13 +22,14 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use crate::app::FerroLayoutApp;
+use crate::checks::run::Check;
 use crate::io::{AppError, exec_file, inspect_file, render_file};
 use crate::recovery::Recovery;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match run(&args) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(e) => {
             eprintln!("ferrolayout: {e}");
             ExitCode::FAILURE
@@ -34,19 +37,35 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(args: &[String]) -> Result<(), AppError> {
+const USAGE: &str = "\
+Usage:
+  ferrolayout [file.gds|file.gds.gz|file.mag] [--lyp FILE] [--lyrdb FILE] [--netlist FILE]
+  ferrolayout inspect <file> [--cell NAME]
+  ferrolayout render <file> -o <out.svg|out.png> [--cell NAME] [--lyp FILE] [--width N] [--height N]
+  ferrolayout exec [file.gds] --commands <edits.json> [--pdk NAME] [-o out.gds|out.gds.gz]";
+
+const NOTES: &str = "\
+exec runs a JSON list of { \"id\", \"params\" } edits, starting with an empty layout when no file
+is given; the command `layout.commands` lists them all. With --pdk (sky130A, gf180mcu, ihp-sg13g2) a
+new layout has a cell `top`, and wires and vias follow the rules of that PDK.
+
+drc, lvs and pex run Magic, KLayout and Netgen, which must be installed, with the rules of a PDK in
+$PDK_ROOT. They exit with 0 when nothing is wrong, 2 when something was found, and 1 for an error or
+a check that did not finish.";
+
+fn run(args: &[String]) -> Result<ExitCode, AppError> {
+    let rest = args.get(1..).unwrap_or(&[]);
     match args.first().map(String::as_str) {
-        Some("inspect") => run_inspect(args.get(1..).unwrap_or(&[])),
-        Some("render") => run_render(args.get(1..).unwrap_or(&[])),
-        Some("exec") => run_exec(args.get(1..).unwrap_or(&[])),
-        Some("-h" | "--help") => {
-            println!(
-                "Usage:\n  ferrolayout [file.gds|file.gds.gz|file.mag] [--lyp FILE] [--lyrdb FILE]\n  ferrolayout inspect <file> [--cell NAME]\n  ferrolayout render <file> -o <out.svg|out.png> [--cell NAME] [--lyp FILE] [--width N] [--height N]\n  ferrolayout exec [file.gds] --commands <edits.json> [--pdk NAME] [-o out.gds|out.gds.gz]\n\nexec runs a JSON list of {{ \"id\", \"params\" }} edits, starting with an empty layout when no file\nis given; the command `layout.commands` lists them all. With --pdk (sky130A, gf180mcu, ihp-sg13g2) a\nnew layout has a cell `top`, and wires and vias follow the rules of that PDK."
-            );
-            Ok(())
-        }
-        _ => run_gui(args),
+        Some("inspect") => run_inspect(rest)?,
+        Some("render") => run_render(rest)?,
+        Some("exec") => run_exec(rest)?,
+        Some("drc") => return checks::cli::check(Check::Drc, rest),
+        Some("lvs") => return checks::cli::check(Check::Lvs, rest),
+        Some("pex") => return checks::cli::check(Check::Extraction, rest),
+        Some("-h" | "--help") => println!("{USAGE}\n{}\n\n{NOTES}", checks::cli::USAGE),
+        _ => run_gui(args)?,
     }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn run_inspect(args: &[String]) -> Result<(), AppError> {
@@ -173,6 +192,7 @@ fn run_gui(args: &[String]) -> Result<(), AppError> {
     let mut layout: Option<PathBuf> = None;
     let mut lyp: Option<PathBuf> = None;
     let mut lyrdb: Option<PathBuf> = None;
+    let mut netlist: Option<PathBuf> = None;
     let mut i = 0;
     while let Some(arg) = args.get(i) {
         match arg.as_str() {
@@ -183,6 +203,10 @@ fn run_gui(args: &[String]) -> Result<(), AppError> {
             "--lyrdb" => {
                 i += 1;
                 lyrdb = args.get(i).map(PathBuf::from);
+            }
+            "--netlist" => {
+                i += 1;
+                netlist = args.get(i).map(PathBuf::from);
             }
             other if !other.starts_with('-') && layout.is_none() => {
                 layout = Some(PathBuf::from(other));
@@ -205,10 +229,18 @@ fn run_gui(args: &[String]) -> Result<(), AppError> {
     eframe::run_native(
         "FerroLayout",
         options,
-        Box::new(move |_cc| {
+        Box::new(move |cc| {
             let kept = eframe::storage_dir("ferrolayout").map(|d| d.join("recovery"));
             let recovery = Recovery::new(kept);
-            Ok(Box::new(FerroLayoutApp::new(layout, lyp, lyrdb, recovery)))
+            let settings = cc
+                .storage
+                .and_then(|s| eframe::get_value(s, app::CHECKS_KEY));
+            let checks = checks::Checks::new(settings.unwrap_or_default());
+            let mut app = FerroLayoutApp::new(layout, lyp, lyrdb, recovery, checks);
+            if let Some(path) = netlist {
+                app.checks.compare_with(&path);
+            }
+            Ok(Box::new(app))
         }),
     )
     .map_err(|e| AppError::Usage(e.to_string()))

@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use ferrolayout::{LayerStyle, MarkerShape};
+use ferrolayout::{LayerStyle, Marker, MarkerShape, place_markers};
 use ferrolayout_engine::Editor;
 
 use crate::io::{AppError, load_layout_file};
@@ -22,8 +22,8 @@ fn stamp(path: &Path) -> Option<Stamp> {
 pub struct Document {
     pub editor: Editor,
     pub styles: Vec<LayerStyle>,
+    /// Places a check found, in database units of `marked_cell`.
     pub markers: Vec<MarkerShape>,
-    /// The cell the markers belong to.
     pub marked_cell: String,
     /// The file it was read from or saved to; `None` for a new or recovered layout.
     pub path: Option<PathBuf>,
@@ -66,6 +66,14 @@ impl Document {
         doc.path = original;
         doc.unsaved = true;
         Ok(doc)
+    }
+
+    /// Show the places of a check's result in the cell shown.
+    pub fn mark(&mut self, markers: &[Marker]) {
+        let editor = &self.editor;
+        let cell = editor.cell();
+        self.markers = place_markers(editor.layout(), editor.hierarchy(), cell, markers).shapes;
+        self.marked_cell = cell.to_owned();
     }
 
     pub fn is_modified(&self) -> bool {

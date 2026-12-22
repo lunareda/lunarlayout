@@ -211,6 +211,13 @@ impl LayoutViewState {
         self.pending_um = Some(place);
     }
 
+    /// Zoom to a violation at `place`, in micrometres of its cell, whose drawing starts with `marker`.
+    pub fn show_marker(&mut self, place: [f64; 4], marker: Option<usize>) {
+        self.active_marker = marker;
+        self.show_markers = true;
+        self.zoom_to_um(place);
+    }
+
     /// Step to the previous (`delta < 0`) or next (`delta > 0`) DRC marker and zoom to it.
     /// Returns the newly focused marker index, or `None` if `markers` is empty.
     pub fn step_marker(
