@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::super::LayoutViewState;
 use super::bar::{layer_label, layer_list};
+use super::shapes;
 use crate::chrome::ControlSink;
 
 /// The fields as they are being changed. They become a command when a field is left, so that one
@@ -37,7 +38,8 @@ fn number(ui: &mut Ui, label: &str, value: &mut f64, step: f64, suffix: &str) ->
     done(&r)
 }
 
-/// The selected item's layer, place and size as fields. Shows nothing when nothing is selected.
+/// The selected item's layer, place and size as fields, what can be done with several, and below that
+/// the tools for whole layers.
 pub fn item_panel(
     ui: &mut Ui,
     editor: &Editor,
@@ -51,6 +53,7 @@ pub fn item_panel(
     let mut ids = editor.selection().iter();
     let Some(&id) = ids.next() else {
         state.edit.form = None;
+        shapes::layer_tools(ui, editor, styles, state, sink);
         return;
     };
     let shown = ui.scope(|ui| {
@@ -80,6 +83,8 @@ pub fn item_panel(
         }
     });
     sink.register_rect("layout.item", shown.response.rect);
+    shapes::selection_tools(ui, editor, styles, state, sink);
+    shapes::layer_tools(ui, editor, styles, state, sink);
 }
 
 fn label_of(layout: &Layout, id: LayerId, styles: &[LayerStyle]) -> String {
@@ -98,7 +103,7 @@ fn layer_field(
     let combo = ComboBox::from_id_salt("layout.item_layer")
         .selected_text(label)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-        .show_ui(ui, |ui| layer_list(ui, editor.layout(), styles));
+        .show_ui(ui, |ui| layer_list(ui, editor, styles));
     if let Some(Some(key)) = combo.inner {
         state
             .edit

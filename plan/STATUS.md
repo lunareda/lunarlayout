@@ -4,7 +4,32 @@
 The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-plan.md),
 [ADR 0001](./adr/0001-layout-editor.md).
 
-## Last completed slice: 2, editing on the canvas (2026-12-22)
+## Last completed slice: 3, layout tools (2026-12-22)
+- **Polygon operations** (`crates/ferrolayout/src/region.rs`, on the `i_overlay` crate): union,
+  intersection, difference, exclusive or, grow and shrink. Results stay on the grid when the shapes
+  are on it, and a hole is joined to the outline by a cut. Compared with KLayout on 40 sets of random
+  shapes: boxes are equal, slanted sides differ by rounding, and round path ends by their number of
+  straight pieces. The comparison found that corners sharper than a right angle were cut nearer than
+  the distance asked for, in growing and in the outline of paths; both now keep it.
+- **Via and wire rules** of sky130A, gf180mcuD and ihp-sg13g2 (`tech/rules.rs`), for vias, arrays and
+  stacks. `scripts/pdk-rules.sh` draws all of them and an inverter, and checks them with the PDKs'
+  decks in Magic and KLayout; it needs both, because Magic draws the cuts anew on reading.
+- **Commands:** paint, erase, merge, combine, size, combine layers, align, spread, via, wire through
+  several layers, and the PDK of a layout, which also sets the drawing grid.
+- **In the widget:** the tools Paint (A), Erase (E) and Via (C); a wire goes up or down a layer with U
+  and D; the panel beside the drawing has the operations on shapes and on whole layers.
+- `examples/inverter-sky130A.json` is an inverter drawn with these commands. It passes the sky130A
+  decks in Magic and KLayout, and LVS against its circuit through FerroSchem.
+- Tried on screen with the local agent in both desktop apps, and in the browser over `sim-bridge`. That
+  led to: a tool without a layer says so at the first click and on the drawing, Esc in an open list
+  only closes the list, the view and the toolbar keep still while drawing, and the toolbar fits a phone.
+  It also found an old fault of the viewer: with a text in the layer or cell filter, that panel grew
+  until no drawing was left.
+
+Known limits: a via that no wire reaches can be smaller than the least area of its metal; a path with a
+piece shorter than its width can differ from KLayout by a few nanometres at that place.
+
+## Slice 2, editing on the canvas (2026-12-22)
 - **Drawing tools in the widget** (`crates/ferrolayout-egui/src/view/edit/`): select, move, stretch,
   copy, turn, delete, boxes, polygons, paths, labels, placed cells, with snapping, previews, keys and
   touch. `LayoutView::editing` has them; `LayoutView::viewing` shows the same editor without, and going
@@ -39,11 +64,8 @@ the next start.
 - FerroSchem builds on these crates without a change, and its layout tests pass (tried in a copy). It
   stays on `v0.1.1`.
 
-## Next: slice 3, layout tools
-Boolean operations, paint and erase, sizing, align, vias from the technology, path routing by layer,
-new layout from a PDK. See [editor-plan.md](./editor-plan.md).
-Also from slice 2: an opened file snaps to its own unit (1 nm), while the PDKs want 5 nm; take the
-grid from the technology.
+## Next: slice 4
+See [editor-plan.md](./editor-plan.md).
 
 ## The viewer (2026-12-20)
 - Imported from FerroSchem (`ferro-eda/ferroschem`, branch `feat/ferrolayout-viewer`, commit

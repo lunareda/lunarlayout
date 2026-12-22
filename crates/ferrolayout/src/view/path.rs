@@ -9,7 +9,8 @@ const ROUND_STEPS: u32 = 8;
 /// The closed outline of a path, or `None` when it has no area.
 ///
 /// The outline runs along one side and back along the other. Bends up to a right angle keep a sharp
-/// outer corner; sharper bends are cut off, because the corner would shoot far past the path.
+/// outer corner; sharper bends are cut off half a width past the bend, because the corner would shoot
+/// far past the path.
 #[must_use]
 pub fn path_outline(points: &[Point], width: i32, ends: PathEnds) -> Option<Vec<(f64, f64)>> {
     let half = f64::from(width) / 2.0;
@@ -102,8 +103,17 @@ fn side(p: (f64, f64), d: (f64, f64), offset: f64) -> (f64, f64) {
 fn join(out: &mut Vec<(f64, f64)>, p: (f64, f64), a: (f64, f64), b: (f64, f64), offset: f64) {
     let dot = a.0 * b.0 + a.1 * b.1;
     if dot < -1e-9 {
-        out.push(side(p, a, offset));
-        out.push(side(p, b, offset));
+        // On the outside both sides run on by half the width, so that the cut is never nearer to the
+        // bend than the sides are.
+        let turn = a.0 * b.1 - a.1 * b.0;
+        let on = if turn * offset <= 0.0 {
+            offset.abs()
+        } else {
+            0.0
+        };
+        let (end, start) = (side(p, a, offset), side(p, b, offset));
+        out.push((end.0 + a.0 * on, end.1 + a.1 * on));
+        out.push((start.0 - b.0 * on, start.1 - b.1 * on));
         return;
     }
     // Both normals added point at the corner; `1 + dot` is at least 1 here.

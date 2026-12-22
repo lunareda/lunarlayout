@@ -75,7 +75,7 @@ pub(super) fn reshape(
         shift(handle, by);
         if is_box {
             // The neighbours of a box corner each share one coordinate with it.
-            let level_first = handle % 2 == 0;
+            let level_first = handle.is_multiple_of(2);
             let (next, before) = ((handle + 1) % 4, (handle + 3) % 4);
             let (level, upright) = if level_first {
                 (next, before)

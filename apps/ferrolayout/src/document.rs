@@ -5,16 +5,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use ferrolayout::{LayerStyle, Layout, MarkerShape};
+use ferrolayout::{LayerStyle, MarkerShape};
 use ferrolayout_engine::Editor;
 
 use crate::io::{AppError, load_layout_file};
 use crate::save::save_gds;
-
-/// Size of a database unit in a new layout: 1 nm, as in the PDKs FerroLayout knows.
-const NEW_DBU_UM: f64 = 0.001;
-/// Drawing grid of a new layout, in micrometres: the manufacturing grid of those PDKs.
-const NEW_GRID_UM: f64 = 0.005;
 
 /// What a file looked like when it was last read or written here.
 type Stamp = (SystemTime, u64);
@@ -50,13 +45,9 @@ impl Document {
         }
     }
 
-    /// An empty layout with one cell.
-    pub fn blank() -> Result<Self, AppError> {
-        let mut layout = Layout::new("LIB", NEW_DBU_UM)?;
-        layout.create_cell("top")?;
-        let mut editor = Editor::new(layout, None)?;
-        editor.execute("layout.grid.set", &serde_json::json!({ "um": NEW_GRID_UM }))?;
-        Ok(Self::of(editor, None))
+    /// An empty layout with one cell, and with the layers and the grid of `pdk`.
+    pub fn blank(pdk: Option<&str>) -> Result<Self, AppError> {
+        Ok(Self::of(Editor::blank("LIB", "top", pdk)?, None))
     }
 
     pub fn open(path: &Path) -> Result<Self, AppError> {
@@ -124,7 +115,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ferrolayout-doc-{}", std::process::id()));
         fs::create_dir_all(&dir)?;
         let path = dir.join("a.gds");
-        let mut doc = Document::blank()?;
+        let mut doc = Document::blank(None)?;
         assert!(!doc.is_modified() && doc.save_target().is_none());
         let square = json!({ "layer": "68/20", "rect": [0, 0, 1, 1] });
         doc.editor.execute("layout.shape.add", &square)?;

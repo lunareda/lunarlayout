@@ -41,7 +41,7 @@ fn run(args: &[String]) -> Result<(), AppError> {
         Some("exec") => run_exec(args.get(1..).unwrap_or(&[])),
         Some("-h" | "--help") => {
             println!(
-                "Usage:\n  ferrolayout [file.gds|file.gds.gz|file.mag] [--lyp FILE] [--lyrdb FILE]\n  ferrolayout inspect <file> [--cell NAME]\n  ferrolayout render <file> -o <out.svg|out.png> [--cell NAME] [--lyp FILE] [--width N] [--height N]\n  ferrolayout exec [file.gds] --commands <edits.json> [-o out.gds|out.gds.gz]\n\nexec runs a JSON list of {{ \"id\", \"params\" }} edits, starting with an empty layout when no file\nis given; the command `layout.commands` lists them all."
+                "Usage:\n  ferrolayout [file.gds|file.gds.gz|file.mag] [--lyp FILE] [--lyrdb FILE]\n  ferrolayout inspect <file> [--cell NAME]\n  ferrolayout render <file> -o <out.svg|out.png> [--cell NAME] [--lyp FILE] [--width N] [--height N]\n  ferrolayout exec [file.gds] --commands <edits.json> [--pdk NAME] [-o out.gds|out.gds.gz]\n\nexec runs a JSON list of {{ \"id\", \"params\" }} edits, starting with an empty layout when no file\nis given; the command `layout.commands` lists them all. With --pdk (sky130A, gf180mcu, ihp-sg13g2) a\nnew layout has a cell `top`, and wires and vias follow the rules of that PDK."
             );
             Ok(())
         }
@@ -132,6 +132,7 @@ fn run_exec(args: &[String]) -> Result<(), AppError> {
     let mut input: Option<PathBuf> = None;
     let mut commands: Option<PathBuf> = None;
     let mut output: Option<PathBuf> = None;
+    let mut pdk: Option<String> = None;
     let mut i = 0;
     while let Some(arg) = args.get(i) {
         match arg.as_str() {
@@ -144,6 +145,11 @@ fn run_exec(args: &[String]) -> Result<(), AppError> {
                 let path = args.get(i).map(PathBuf::from);
                 output = Some(path.ok_or_else(|| AppError::Usage(format!("{arg} needs a file")))?);
             }
+            "--pdk" => {
+                i += 1;
+                let name = args.get(i).cloned();
+                pdk = Some(name.ok_or_else(|| AppError::Usage("--pdk needs a name".to_owned()))?);
+            }
             other if !other.starts_with('-') && input.is_none() => {
                 input = Some(PathBuf::from(other));
             }
@@ -153,7 +159,12 @@ fn run_exec(args: &[String]) -> Result<(), AppError> {
     }
     let commands =
         commands.ok_or_else(|| AppError::Usage("exec requires --commands <file>".to_owned()))?;
-    let result = exec_file(input.as_deref(), &commands, output.as_deref())?;
+    let result = exec_file(
+        input.as_deref(),
+        &commands,
+        output.as_deref(),
+        pdk.as_deref(),
+    )?;
     println!("{result}");
     Ok(())
 }

@@ -136,15 +136,19 @@ pub fn exec_file(
     input: Option<&Path>,
     commands: &Path,
     output: Option<&Path>,
+    pdk: Option<&str>,
 ) -> Result<serde_json::Value, AppError> {
-    let layout = match input {
-        Some(path) => load_layout_file(path)?,
-        None => Layout::new("LIB", 0.001)?,
+    let mut editor = match (input, pdk) {
+        (Some(path), _) => Editor::new(load_layout_file(path)?, None)?,
+        (None, Some(_)) => Editor::blank("LIB", "top", pdk)?,
+        (None, None) => Editor::new(Layout::new("LIB", 0.001)?, None)?,
     };
+    if pdk.is_some() {
+        editor.execute("layout.tech.set", &serde_json::json!({ "pdk": pdk }))?;
+    }
     let bytes = read_bounded(commands, MAX_TEXT_BYTES)?;
     let steps: serde_json::Value = serde_json::from_slice(&bytes)
         .map_err(|e| AppError::Usage(format!("{}: {e}", commands.display())))?;
-    let mut editor = Editor::new(layout, None)?;
     let result = editor.execute("layout.batch", &serde_json::json!({ "steps": steps }))?;
     if let Some(path) = output {
         save_gds(&editor, path)?;
@@ -266,17 +270,17 @@ mod tests {
         let draw = r#"[{"id":"layout.cell.add","params":{"name":"a"}},
             {"id":"layout.shape.add","params":{"layer":"68/20","rect":[0,0,1,1]}}]"#;
         assert!(fs::write(&script, draw).is_ok());
-        assert!(exec_file(None, &script, Some(&gds)).is_ok());
+        assert!(exec_file(None, &script, Some(&gds), None).is_ok());
         let more = r#"[{"id":"layout.edit.copy","params":{"ids":[0],"dx":2}}]"#;
         assert!(fs::write(&script, more).is_ok());
-        assert!(exec_file(Some(&gds), &script, Some(&gds)).is_ok());
+        assert!(exec_file(Some(&gds), &script, Some(&gds), None).is_ok());
         let saved = fs::read(&gds).unwrap_or_default();
         assert_eq!(
             inspect_file(&gds, None).map_or(0, |s| s.total_flat_shapes),
             2
         );
         assert!(fs::write(&script, r#"[{"id":"layout.edit.delete"}]"#).is_ok());
-        assert!(exec_file(Some(&gds), &script, Some(&gds)).is_err());
+        assert!(exec_file(Some(&gds), &script, Some(&gds), None).is_err());
         assert_eq!(fs::read(&gds).unwrap_or_default(), saved);
 
         // Truncated GDSII stream returns an error and never panics.

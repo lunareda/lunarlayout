@@ -210,10 +210,8 @@ impl LayoutView<'_> {
                     painter.add(Shape::closed_line(points, stroke));
                 }
                 MarkerShape::Edges(_) => {
-                    for pair in points.chunks_exact(2) {
-                        if let [a, b] = pair {
-                            painter.line_segment([*a, *b], stroke);
-                        }
+                    for pair in points.as_chunks::<2>().0 {
+                        painter.line_segment(*pair, stroke);
                     }
                 }
                 MarkerShape::Note(_) => {}

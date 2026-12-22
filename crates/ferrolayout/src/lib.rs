@@ -17,6 +17,7 @@
 //! - [`render`]: SVG and PNG output.
 //! - [`net`], [`devices`], [`section`]: tracing a net, finding transistor gates, and cutting a
 //!   cross-section, all over a [`DisplayList`].
+//! - [`region`]: union, cut and intersection of areas, and growing them.
 //! - [`tech`]: what each layer is ([`TechMap`]): role, stack height, and what joins what.
 //!
 //! Every file is treated as hostile: sizes and counts are checked, hierarchies are walked without
@@ -37,6 +38,7 @@ pub mod edit;
 mod gdsii;
 pub mod model;
 mod readers;
+pub mod region;
 pub mod tech;
 mod view;
 mod writers;
@@ -63,6 +65,8 @@ pub use path::path_outline;
 pub use query::{HitResult, SpatialIndex, hit_test_display, shape_covers, snap_display};
 pub use render::{LayerLook, RenderOptions, layer_looks, render_png, render_svg};
 pub use section::{SectionBar, cross_section};
+pub use tech::builtin::Profile;
+pub use tech::rules::{Overlap, ViaRule, WireRule};
 pub use tech::{Doping, LayerRole, LayerTech, TechMap};
 pub use writers::{WriteOptions, gzip, write_gds};
 

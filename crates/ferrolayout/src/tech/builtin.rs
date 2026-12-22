@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+use super::rules::{self, ViaRule, WireRule};
 use super::{Doping, LayerRole, LayerTech, TechMap};
 use crate::model::{LayerId, Layout};
 
@@ -58,11 +59,40 @@ pub struct Profile {
     labels: &'static [i32],
     /// The PDK's own layer names, one `layer/datatype name` per line.
     names: &'static str,
+    pub(super) wires: &'static [WireRule],
+    pub(super) vias: &'static [ViaRule],
+}
+
+impl std::fmt::Debug for Profile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Profile").field(&self.name).finish()
+    }
 }
 
 impl Profile {
+    /// The manufacturing grid in micrometres.
+    #[must_use]
+    pub fn grid_um(&self) -> f64 {
+        f64::from(rules::GRID_NM) * 1e-3
+    }
+
+    /// The layers people draw on, from the bottom up: GDSII numbers and what each is for.
+    pub fn drawn(&self) -> impl Iterator<Item = (Gds, LayerRole)> + '_ {
+        self.layers.iter().map(|l| (l.gds, l.role))
+    }
+
+    /// As [`Self::name_of`], without what the shapes are for: `Metal1`.
+    #[must_use]
+    pub fn short_name(&self, gds: Gds) -> String {
+        self.name_of(gds).map_or_else(
+            || format!("{}/{}", gds.0, gds.1),
+            |n| n.strip_suffix(".drawing").unwrap_or(n).to_owned(),
+        )
+    }
+
     /// The PDK's name for layer `gds`, such as `Metal1.drawing`.
-    fn name_of(&self, gds: Gds) -> Option<&'static str> {
+    #[must_use]
+    pub fn name_of(&self, gds: Gds) -> Option<&'static str> {
         let key = format!("{}/{}", gds.0, gds.1);
         self.names.lines().find_map(|line| {
             let (at, name) = line.split_once(' ')?;
@@ -129,6 +159,8 @@ const SKY130: Profile = Profile {
     pins: &[16],
     labels: &[5, 6],
     names: include_str!("pdk_names/sky130A.txt"),
+    wires: rules::SKY130_WIRES,
+    vias: rules::SKY130_VIAS,
 };
 
 const GF180: Profile = Profile {
@@ -167,6 +199,8 @@ const GF180: Profile = Profile {
     pins: &[],
     labels: &[10],
     names: include_str!("pdk_names/gf180mcu.txt"),
+    wires: rules::GF180_WIRES,
+    vias: rules::GF180_VIAS,
 };
 
 const SG13G2: Profile = Profile {
@@ -211,6 +245,8 @@ const SG13G2: Profile = Profile {
     pins: &[2],
     labels: &[1, 25],
     names: include_str!("pdk_names/sg13g2.txt"),
+    wires: rules::SG13G2_WIRES,
+    vias: rules::SG13G2_VIAS,
 };
 
 pub const PROFILES: [&Profile; 3] = [&SKY130, &GF180, &SG13G2];
@@ -242,10 +278,10 @@ pub fn best_match(layout: &Layout) -> Option<&'static Profile> {
         .map(|(_, p)| p)
 }
 
-/// The built-in profile named `name`, such as `"sky130A"`.
+/// The built-in profile for the PDK `name`: `sky130A`, and also a variant of it such as `sky130B`.
 #[must_use]
 pub fn by_name(name: &str) -> Option<&'static Profile> {
-    PROFILES.iter().copied().find(|p| p.name == name)
+    PROFILES.iter().copied().find(|p| same_family(p.name, name))
 }
 
 /// What each layer of `layout` is under `profile`.

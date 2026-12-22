@@ -6,6 +6,7 @@ mod ask;
 use std::path::PathBuf;
 
 use egui::{Color32, Key, Modifiers, RichText, ViewportCommand};
+use ferrolayout::tech::builtin::PROFILES;
 use ferrolayout::{
     DisplayOptions, LayerStyle, RenderOptions, build_display, render_png, render_svg,
 };
@@ -114,8 +115,8 @@ impl FerroLayoutApp {
 
     fn go_on(&mut self, ctx: &egui::Context, next: Next) {
         match next {
-            Next::New => {
-                self.show(Document::blank());
+            Next::New(pdk) => {
+                self.show(Document::blank(pdk));
             }
             Next::Open(path) => {
                 let path = path.or_else(|| {
@@ -321,7 +322,8 @@ impl FerroLayoutApp {
         } else if take(Modifiers::COMMAND, Key::S) {
             self.save(ctx, false, false, None);
         } else if take(Modifiers::COMMAND, Key::N) {
-            self.request(ctx, Next::New);
+            let pdk = self.doc.as_ref().and_then(|d| d.editor.tech());
+            self.request(ctx, Next::New(pdk.map(|p| p.name)));
         } else if take(Modifiers::COMMAND, Key::O) {
             self.request(ctx, Next::Open(None));
         }
@@ -330,13 +332,17 @@ impl FerroLayoutApp {
     fn file_controls(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         crate::brand::mark(ui, 18.0);
-        if ui
-            .button("New")
-            .on_hover_text("Start an empty layout")
-            .clicked()
-        {
-            self.request(&ctx, Next::New);
-        }
+        let names = PROFILES.iter().map(|p| (p.name, Some(p.name)));
+        ui.menu_button("New", |ui| {
+            for (label, pdk) in names.chain([("Without a PDK", None)]) {
+                if ui.button(label).clicked() {
+                    ui.close_menu();
+                    self.request(&ctx, Next::New(pdk));
+                }
+            }
+        })
+        .response
+        .on_hover_text("Start an empty layout with the layers and rules of a PDK");
         if ui.button("Open...").clicked() {
             self.request(&ctx, Next::Open(None));
         }
@@ -465,9 +471,12 @@ impl FerroLayoutApp {
             });
         });
         let mut picked = None;
+        // Also for a width kept from an earlier run: the drawing must have room.
+        let most = ctx.screen_rect().width() / 3.0;
         if self.view.show_hierarchy {
             egui::SidePanel::left("ferrolayout_cells")
                 .default_width(210.0)
+                .max_width(most)
                 .show(ctx, |ui| {
                     if can_edit {
                         cell_tools(ui, editor, &mut self.view, sink);
@@ -485,8 +494,9 @@ impl FerroLayoutApp {
         if self.show_layers {
             egui::SidePanel::right("ferrolayout_layers")
                 .default_width(220.0)
+                .max_width(most)
                 .show(ctx, |ui| {
-                    if !editor.selection().is_empty() {
+                    if can_edit {
                         item_panel(ui, editor, &doc.styles, &mut self.view, sink);
                         ui.separator();
                     }

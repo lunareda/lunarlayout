@@ -5,12 +5,13 @@
 
 use std::collections::BTreeMap;
 
-use egui::{RichText, ScrollArea, Sense, TextEdit, Ui, Vec2};
+use egui::{RichText, ScrollArea, Sense, Ui, Vec2};
 use ferrolayout::{
     Hierarchy, LayerCount, LayerId, LayerLook, LayerStyle, Layout, StipplePattern, layer_looks,
 };
 use ferrolayout_engine::layer_key;
 
+use crate::controls::filter_field;
 use crate::look::{Fill, LayerPaint, layer_paints};
 use crate::stipple::paint_swatch;
 use crate::view::LayoutViewState;
@@ -78,23 +79,7 @@ fn layer_list_body(
 
     let mut changed = false;
 
-    // Filter box
-    ui.horizontal(|ui| {
-        let clear_w = if state.layer_panel.filter.is_empty() {
-            0.0
-        } else {
-            24.0
-        };
-        let width = (ui.available_width() - clear_w).max(60.0);
-        ui.add(
-            TextEdit::singleline(&mut state.layer_panel.filter)
-                .hint_text("Filter layers...")
-                .desired_width(width),
-        );
-        if !state.layer_panel.filter.is_empty() && ui.small_button("x").clicked() {
-            state.layer_panel.filter.clear();
-        }
-    });
+    filter_field(ui, &mut state.layer_panel.filter, "Filter layers...");
 
     // Quick visibility actions
     ui.horizontal_wrapped(|ui| {

@@ -12,7 +12,8 @@ use crate::recovery::Left;
 /// What to do once unsaved work is dealt with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Next {
-    New,
+    /// With the layers and rules of this PDK.
+    New(Option<&'static str>),
     /// Open this file, or ask for one.
     Open(Option<PathBuf>),
     Recover(Left),

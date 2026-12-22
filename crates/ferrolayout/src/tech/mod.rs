@@ -12,6 +12,7 @@
 
 pub mod builtin;
 pub mod names;
+pub mod rules;
 
 use std::collections::HashMap;
 

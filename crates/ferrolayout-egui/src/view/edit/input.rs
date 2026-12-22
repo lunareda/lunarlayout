@@ -23,6 +23,8 @@ fn distance(a: (f64, f64), b: (f64, f64)) -> f64 {
     (a.0 - b.0).hypot(a.1 - b.1)
 }
 
+pub(super) const NO_LAYER: &str = "Choose the layer to draw on first";
+
 impl LayoutView<'_> {
     /// Note what the editor holds, before the frame is drawn.
     pub(in crate::view) fn begin_edit(&self, state: &mut LayoutViewState) {
@@ -31,6 +33,10 @@ impl LayoutView<'_> {
         if state.edit.on {
             // The editor has its own selection, of whole items of the open cell.
             state.selected = None;
+        }
+        if let Some(editor) = self.editor {
+            state.edit.follow_width(editor);
+            state.edit.via.check(editor);
         }
     }
 
@@ -142,7 +148,7 @@ impl LayoutView<'_> {
     ) -> Drag {
         let snapped = self.snapped(editor, state, from);
         match state.edit.tool {
-            EditTool::Box => {
+            tool if tool.draws_box() => {
                 return Drag::Draw {
                     from: snapped,
                     to: snapped,
@@ -245,7 +251,7 @@ impl LayoutView<'_> {
                         .push("layout.shape.set", json!({ "id": id.0, key: value }));
                 }
             }
-            Drag::Draw { from, to } => self.add_box(state, from, to),
+            Drag::Draw { from, to } => self.box_done(state, from, to),
         }
     }
 
@@ -300,10 +306,21 @@ impl LayoutView<'_> {
         grip: f64,
         double: bool,
     ) {
-        match state.edit.tool {
+        // Said at the first click, not after a whole wire was drawn for nothing.
+        let edit = &mut state.edit;
+        let any_layer = match edit.tool {
+            EditTool::Select | EditTool::Via | EditTool::Place => true,
+            EditTool::Erase => edit.erase_all,
+            _ => false,
+        };
+        if edit.layer.is_none() && !any_layer {
+            edit.notice = Some(NO_LAYER.to_owned());
+            return;
+        }
+        match edit.tool {
             EditTool::Select => {}
-            EditTool::Box => match state.edit.draft.pop() {
-                Some(from) if from != at => self.add_box(state, from, at),
+            EditTool::Box | EditTool::Paint | EditTool::Erase => match state.edit.draft.pop() {
+                Some(from) if from != at => self.box_done(state, from, at),
                 _ => state.edit.draft.push(at),
             },
             EditTool::Polygon | EditTool::Path => {
@@ -320,6 +337,10 @@ impl LayoutView<'_> {
                     self.finish_draft(state);
                 }
             }
+            EditTool::Via => match state.via_params(editor, at) {
+                Ok(params) => state.edit.push("layout.via.add", params),
+                Err(why) => state.edit.notice = Some(why.to_owned()),
+            },
             EditTool::Label => {
                 if state.edit.text.trim().is_empty() {
                     state.edit.notice = Some("Type the text of the label first".to_owned());
@@ -350,14 +371,42 @@ impl LayoutView<'_> {
         }
     }
 
-    fn add_box(&self, state: &mut LayoutViewState, from: (f64, f64), to: (f64, f64)) {
-        if from.0 != to.0 && from.1 != to.1 {
-            self.add_shape(state, &ShapeKind::Rect(point(from), point(to)));
+    /// What the tool in hand does with the box between two corners.
+    fn box_done(&self, state: &mut LayoutViewState, from: (f64, f64), to: (f64, f64)) {
+        if from.0 == to.0 || from.1 == to.1 {
+            return;
+        }
+        let area = ShapeKind::Rect(point(from), point(to));
+        if state.edit.tool == EditTool::Box {
+            self.add_shape(state, &area);
+            return;
+        }
+        let layer = state.edit.layer.clone();
+        let (key, value) = shape_params(&area, self.layout.dbu_um);
+        if state.edit.tool == EditTool::Erase && state.edit.erase_all {
+            let hidden = hidden_keys(self.layout, &state.hidden);
+            state
+                .edit
+                .push("layout.erase", json!({ key: value, "hidden": hidden }));
+        } else if let Some(layer) = layer {
+            state.set_edit_layer(self.layout, &layer);
+            let params = json!({ "layer": layer, key: value });
+            let id = match state.edit.tool {
+                EditTool::Erase => "layout.erase",
+                _ => "layout.paint",
+            };
+            state.edit.push(id, params);
+        } else {
+            state.edit.notice = Some(NO_LAYER.to_owned());
         }
     }
 
     /// Make the clicked points a shape. Too few of them are dropped.
     fn finish_draft(&self, state: &mut LayoutViewState) {
+        if let Some(wire) = state.edit.take_wire(self.layout.dbu_um) {
+            state.edit.push("layout.wire.add", wire);
+            return;
+        }
         let mut points = std::mem::take(&mut state.edit.draft);
         let is_path = state.edit.tool == EditTool::Path;
         if !is_path {
@@ -386,7 +435,7 @@ impl LayoutView<'_> {
 
     fn add_shape(&self, state: &mut LayoutViewState, kind: &ShapeKind) {
         let Some(layer) = state.edit.layer.clone() else {
-            state.edit.notice = Some("Choose the layer to draw on first".to_owned());
+            state.edit.notice = Some(NO_LAYER.to_owned());
             return;
         };
         // What was just drawn must not be invisible.
@@ -410,7 +459,7 @@ impl LayoutView<'_> {
             state.edit.push("layout.redo", Value::Null);
         } else if take(Modifiers::COMMAND, Key::Z) {
             // While drawing, undo takes back the last corner.
-            if state.edit.draft.pop().is_none() {
+            if !state.edit.pop_corner() {
                 state.edit.push("layout.undo", Value::Null);
             }
         }
@@ -432,6 +481,9 @@ impl LayoutView<'_> {
         for (key, tool) in [
             (Key::V, EditTool::Select),
             (Key::B, EditTool::Box),
+            (Key::A, EditTool::Paint),
+            (Key::E, EditTool::Erase),
+            (Key::C, EditTool::Via),
             (Key::O, EditTool::Polygon),
             (Key::P, EditTool::Path),
             (Key::T, EditTool::Label),
@@ -441,13 +493,15 @@ impl LayoutView<'_> {
                 state.set_edit_tool(tool);
             }
         }
+        for (key, up) in [(Key::U, true), (Key::D, false)] {
+            if pressed(key) {
+                state.change_layer(editor, up);
+            }
+        }
         if pressed(Key::Enter) {
             self.finish_draft(state);
         }
-        if (pressed(Key::Delete) || pressed(Key::Backspace))
-            && state.edit.draft.pop().is_none()
-            && any
-        {
+        if (pressed(Key::Delete) || pressed(Key::Backspace)) && !state.edit.pop_corner() && any {
             state.edit.push("layout.edit.delete", Value::Null);
         }
         if pressed(Key::Q) {
@@ -488,7 +542,10 @@ impl LayoutView<'_> {
 impl LayoutViewState {
     /// Turn or mirror what is about to be placed, or else the selection.
     pub(super) fn turn(&mut self, editor: &Editor, angle: i32, mirror: Option<&str>) {
-        if self.edit.tool == EditTool::Place {
+        if self.edit.tool == EditTool::Via {
+            // Half a turn or a mirror leaves a via as it was.
+            self.edit.via.upright ^= mirror.is_none();
+        } else if self.edit.tool == EditTool::Place {
             let place = &mut self.edit.place;
             match mirror {
                 // Swapping left and right is swapping top and bottom and half a turn.

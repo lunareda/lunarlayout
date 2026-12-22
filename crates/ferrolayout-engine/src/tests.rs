@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod tools;
+
 use ferrolayout::{Layout, WriteOptions, parse_gds};
 use serde_json::{Value, json};
 

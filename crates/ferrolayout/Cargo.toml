@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+i_overlay.workspace = true
 miniz_oxide.workspace = true
 serde.workspace = true
 thiserror.workspace = true

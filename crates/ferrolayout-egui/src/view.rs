@@ -14,7 +14,8 @@ mod show;
 
 pub use analysis::{AnalysisState, SectionState};
 pub use edit::{
-    Angles, EditState, EditTool, LayoutCommand, Placing, cell_tools, edit_tools, item_panel,
+    Angles, EditState, EditTool, LayoutCommand, Placing, ViaChoice, cell_tools, edit_tools,
+    item_panel,
 };
 
 use std::collections::{HashMap, HashSet};
@@ -111,6 +112,7 @@ struct Cache {
 /// The view as a fit of the whole cell left it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Fitted {
+    whole: BBox,
     center: (f64, f64),
     scale: f64,
     size: Vec2,
@@ -171,6 +173,8 @@ pub struct LayoutViewState {
     box_zoom_start: Option<Pos2>,
     /// A place to show next frame, in micrometres.
     pending_um: Option<[f64; 4]>,
+    /// Whether a list or a menu was open in the last frame.
+    popup_open: bool,
     /// The place last shown, outlined, in database units.
     highlight: Option<[f64; 4]>,
     /// The middle and scale other cells of this layout were left at.
@@ -334,15 +338,20 @@ impl LayoutViewState {
     }
 
     /// Show the `whole` cell when that was asked for, and again when the size of the view changes
-    /// while it still shows the whole cell. A view the user has moved or zoomed stays as it is.
+    /// while it still shows the whole cell. A view the user has moved, zoomed or drawn in stays as it
+    /// is, so that the next corner lands where the user points.
     fn follow_fit(&mut self, whole: BBox, rect: Rect) {
         let resized = self.fitted.is_some_and(|fitted| {
-            fitted.size != rect.size() && fitted.center == self.center && fitted.scale == self.scale
+            fitted.size != rect.size()
+                && fitted.whole == whole
+                && fitted.center == self.center
+                && fitted.scale == self.scale
         });
         if self.fit_pending || self.scale <= 0.0 || resized {
             self.fit_to(whole, rect, 1.05);
             self.fit_pending = false;
             self.fitted = Some(Fitted {
+                whole,
                 center: self.center,
                 scale: self.scale,
                 size: rect.size(),
@@ -494,6 +503,17 @@ mod tests {
             let view = state.visible(rect);
             assert!(view.y0 <= 0.0 && view.y1 >= 1000.0, "{rect:?}");
         }
+        // Something is drawn, and a panel for it opens.
+        let before = state.scale;
+        let more = BBox {
+            x1: 5000.0,
+            ..whole
+        };
+        state.follow_fit(more, sized(400.0, 150.0));
+        assert!(
+            (state.scale - before).abs() < 1e-12,
+            "the view must not jump"
+        );
         state.zoom_by(3.0);
         let zoomed = state.scale;
         state.follow_fit(whole, sized(400.0, 150.0));

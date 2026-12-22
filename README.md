@@ -32,6 +32,10 @@ cargo run --release --bin ferrolayout -- render path/to/chip.gds -o chip.svg
 echo '[{"id":"layout.cell.add","params":{"name":"top"}},
   {"id":"layout.shape.add","params":{"layer":"68/20","rect":[0,0,1,0.5]}}]' > edits.json
 cargo run --release --bin ferrolayout -- exec --commands edits.json -o new.gds
+
+# An inverter with the wires and vias of sky130A
+cargo run --release --bin ferrolayout -- exec --pdk sky130A \
+  --commands examples/inverter-sky130A.json -o inverter.gds
 ```
 
 What comes next for the editor: [`plan/editor-plan.md`](plan/editor-plan.md).

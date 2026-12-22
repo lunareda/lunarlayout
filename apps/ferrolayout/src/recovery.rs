@@ -197,7 +197,7 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = std::env::temp_dir().join(format!("ferrolayout-rec-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        let mut doc = Document::blank()?;
+        let mut doc = Document::blank(None)?;
         let square = json!({ "layer": "68/20", "rect": [0, 0, 1, 1] });
         doc.editor.execute("layout.shape.add", &square)?;
         let long_ago = Instant::now().checked_sub(EVERY).ok_or("no past")?;

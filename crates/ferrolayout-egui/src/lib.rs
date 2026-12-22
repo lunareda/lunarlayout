@@ -60,5 +60,5 @@ pub use ruler::{Ruler, RulerState};
 pub use stipple::StippleAtlas;
 pub use view::{
     AnalysisState, Angles, EditState, EditTool, LayoutCommand, LayoutView, LayoutViewResponse,
-    LayoutViewState, Placing, SectionState, cell_tools, edit_tools, item_panel,
+    LayoutViewState, Placing, SectionState, ViaChoice, cell_tools, edit_tools, item_panel,
 };

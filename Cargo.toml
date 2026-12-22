@@ -7,7 +7,7 @@ version = "0.1.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/ferro-eda/ferrolayout"
-rust-version = "1.85"
+rust-version = "1.88"
 
 [workspace.dependencies]
 # internal
@@ -21,6 +21,7 @@ serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 tiny-skia = "0.11"
 miniz_oxide = "0.8"
+i_overlay = "9.4"
 # Keep in step with FerroSchem and FerroWave: all must use the same egui version.
 egui = "0.31"
 

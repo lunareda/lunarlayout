@@ -12,6 +12,8 @@ mod input;
 mod item;
 mod paint;
 mod reshape;
+mod shapes;
+mod wire;
 
 use std::collections::HashSet;
 
@@ -24,6 +26,7 @@ use super::LayoutViewState;
 pub use bar::edit_tools;
 pub use cells::cell_tools;
 pub use item::item_panel;
+pub use wire::ViaChoice;
 
 /// A command for [`Editor::execute`].
 #[derive(Debug, Clone, PartialEq)]
@@ -38,18 +41,24 @@ pub enum EditTool {
     #[default]
     Select,
     Box,
+    Paint,
+    Erase,
     Polygon,
     Path,
+    Via,
     Label,
     Place,
 }
 
 impl EditTool {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 9] = [
         Self::Select,
         Self::Box,
+        Self::Paint,
+        Self::Erase,
         Self::Polygon,
         Self::Path,
+        Self::Via,
         Self::Label,
         Self::Place,
     ];
@@ -59,8 +68,11 @@ impl EditTool {
         match self {
             Self::Select => "Select",
             Self::Box => "Box",
+            Self::Paint => "Paint",
+            Self::Erase => "Erase",
             Self::Polygon => "Polygon",
             Self::Path => "Path",
+            Self::Via => "Via",
             Self::Label => "Label",
             Self::Place => "Cell",
         }
@@ -73,11 +85,23 @@ impl EditTool {
                 "Select, move and reshape (V). Shift adds, Alt+drag copies. Click again for what lies below"
             }
             Self::Box => "Draw a box: drag, or click two corners (B)",
+            Self::Paint => {
+                "Draw a box that becomes one shape with what it touches on the layer: drag, or click two corners (A)"
+            }
+            Self::Erase => "Cut a box out of the layer: drag, or click two corners (E)",
             Self::Polygon => "Draw a polygon: click its corners, then the first one again (O)",
-            Self::Path => "Draw a wire: click its bends, double-click to end it (P)",
+            Self::Path => {
+                "Draw a wire: click its bends, double-click to end it (P). U and D go on one layer up or down, with a via"
+            }
+            Self::Via => "Join two layers: click where the via goes (C). Q turns it",
             Self::Label => "Place a text label (T)",
             Self::Place => "Place another cell in this one (I)",
         }
+    }
+
+    /// It takes two corners.
+    const fn draws_box(self) -> bool {
+        matches!(self, Self::Box | Self::Paint | Self::Erase)
     }
 }
 
@@ -136,6 +160,9 @@ pub struct EditState {
     /// Name typed for a new or renamed cell.
     pub cell_name: String,
     pub place: Placing,
+    pub via: ViaChoice,
+    /// The eraser takes all layers that are shown, not only the drawing layer.
+    pub erase_all: bool,
     pub angles: Angles,
     /// Whether points jump to corners and edges near the pointer.
     pub snap: bool,
@@ -155,6 +182,8 @@ pub struct EditState {
     /// Why the last click did nothing.
     notice: Option<String>,
     form: Option<item::Form>,
+    wire: wire::Wire,
+    shapes: shapes::ShapeForm,
     pending: Vec<LayoutCommand>,
 }
 
@@ -167,6 +196,8 @@ impl Default for EditState {
             text: String::new(),
             cell_name: String::new(),
             place: Placing::default(),
+            via: ViaChoice::default(),
+            erase_all: false,
             angles: Angles::Right,
             snap: true,
             on: false,
@@ -178,6 +209,8 @@ impl Default for EditState {
             trail: Vec::new(),
             notice: None,
             form: None,
+            wire: wire::Wire::default(),
+            shapes: shapes::ShapeForm::default(),
             pending: Vec::new(),
         }
     }
@@ -228,6 +261,7 @@ impl EditState {
     /// Forget what was being drawn or dragged.
     pub(crate) fn drop_work(&mut self) {
         self.draft.clear();
+        self.wire.legs.clear();
         self.drag = None;
         self.last_click = None;
         self.notice = None;

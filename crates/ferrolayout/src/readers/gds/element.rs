@@ -112,7 +112,7 @@ fn layer_number(r: &Record<'_>) -> Result<i32, LayoutError> {
 }
 
 fn read_points(r: &Record<'_>, out: &mut Vec<Point>) -> Result<(), LayoutError> {
-    if r.data.len() % 8 != 0 {
+    if !r.data.len().is_multiple_of(8) {
         return Err(r.error("XY record does not hold whole points"));
     }
     let count = r.data.len() / 8;

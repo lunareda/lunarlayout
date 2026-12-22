@@ -174,7 +174,10 @@ pub(super) fn in_box(work: &mut Work, params: &Value) -> Result<Value, EditError
 }
 
 /// What the user cannot see must not be picked.
-fn hidden_layers(p: &Params<'_>, layout: &Layout) -> Result<BTreeSet<LayerId>, EditError> {
+pub(super) fn hidden_layers(
+    p: &Params<'_>,
+    layout: &Layout,
+) -> Result<BTreeSet<LayerId>, EditError> {
     let Some(list) = p.get("hidden") else {
         return Ok(BTreeSet::new());
     };

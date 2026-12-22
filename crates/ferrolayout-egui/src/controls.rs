@@ -2,7 +2,7 @@
 //! The view's own toolbar controls, shared by every host: the display mode, and the ruler, net,
 //! section, and gate tools. Only one pointer tool is on at a time.
 
-use egui::{ComboBox, RichText, Ui};
+use egui::{Align, Color32, ComboBox, Layout, RichText, TextEdit, TextStyle, Ui};
 
 use crate::chrome::ControlSink;
 use crate::look::DisplayMode;
@@ -68,17 +68,46 @@ impl LayoutViewState {
     }
 }
 
+/// A filter over the whole width, with a button that empties it. The button comes first and the field
+/// gets what is left: a guess of its width would make a side panel grow with every frame.
+pub(crate) fn filter_field(ui: &mut Ui, text: &mut String, hint: &str) {
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if !text.is_empty() && ui.small_button("x").clicked() {
+                text.clear();
+            }
+            let field = TextEdit::singleline(text).hint_text(hint);
+            ui.add(field.desired_width(f32::INFINITY));
+        });
+    });
+}
+
+/// A list that shows `text`, in the next row when this one has no room for it: egui wraps buttons, but
+/// a list runs out of the window, and takes the rows below it along.
+pub(crate) fn wrapped_list(ui: &mut Ui, id: &str, text: &str) -> ComboBox {
+    let spacing = ui.spacing();
+    let around = 2.0 * spacing.button_padding.x + spacing.icon_spacing + spacing.icon_width;
+    let least = spacing.combo_width;
+    let font = TextStyle::Button.resolve(ui.style());
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
+    let width = (galley.size().x + around).max(least);
+    if ui.layout().main_wrap() && ui.available_size_before_wrap().x < width {
+        ui.end_row();
+    }
+    ComboBox::from_id_salt(id).selected_text(text)
+}
+
 /// The mode picker and tool buttons, laid out in the current row.
 pub fn view_tools(ui: &mut Ui, state: &mut LayoutViewState, sink: &mut dyn ControlSink) {
     let mut mode = state.mode;
-    let combo = ComboBox::from_id_salt("layout.mode")
-        .selected_text(mode.label())
-        .show_ui(ui, |ui| {
-            for m in DisplayMode::ALL {
-                ui.selectable_value(&mut mode, m, m.label())
-                    .on_hover_text(m.hint());
-            }
-        });
+    let combo = wrapped_list(ui, "layout.mode", mode.label()).show_ui(ui, |ui| {
+        for m in DisplayMode::ALL {
+            ui.selectable_value(&mut mode, m, m.label())
+                .on_hover_text(m.hint());
+        }
+    });
     let combo = combo.response.on_hover_text(state.mode.hint());
     sink.register_rect("layout.mode", combo.rect);
     if mode != state.mode {

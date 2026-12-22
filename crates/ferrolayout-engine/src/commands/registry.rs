@@ -78,6 +78,8 @@ pub fn catalog() -> Vec<CommandMeta> {
     let mode = || json!({ "type": "string", "enum": ["replace", "add", "remove", "toggle"] });
     let hidden = || json!({ "type": "array", "items": { "type": "string" }, "description": "Layers that are not picked" });
     let select = || json!({ "type": "boolean", "description": "Select it" });
+    let op = || json!({ "type": "string", "enum": ["union", "intersect", "subtract", "xor"] });
+    let along = || json!({ "type": "string", "enum": ["x", "y"], "description": "The way the wire on that layer runs; the via reaches further along it" });
     vec![
         meta(
             "layout.commands",
@@ -110,7 +112,7 @@ pub fn catalog() -> Vec<CommandMeta> {
             false,
             object(
                 &["um"],
-                json!({ "um": { "type": "number", "description": "Points are moved onto multiples of this. Starts as the file's own unit" } }),
+                json!({ "um": { "type": "number", "description": "Points are moved onto multiples of this. Starts as the grid of the PDK the layout is drawn for, or else as the file's own unit" } }),
             ),
         ),
         meta(
@@ -299,6 +301,155 @@ pub fn catalog() -> Vec<CommandMeta> {
             "Change Layer",
             true,
             object(&["layer"], json!({ "ids": ids(), "layer": layer() })),
+        ),
+        meta(
+            "layout.paint",
+            "Paint",
+            true,
+            with_geometry(object(
+                &["layer"],
+                json!({ "layer": layer(), "select": select() }),
+            )),
+        ),
+        meta(
+            "layout.erase",
+            "Erase",
+            true,
+            with_geometry(object(
+                &[],
+                json!({
+                    "layer": { "type": "string", "description": "The one layer to erase; all that are not `hidden` when left out" },
+                    "hidden": hidden()
+                }),
+            )),
+        ),
+        meta(
+            "layout.edit.merge",
+            "Merge",
+            true,
+            object(&[], json!({ "ids": ids() })),
+        ),
+        meta(
+            "layout.edit.combine",
+            "Combine Shapes",
+            true,
+            object(
+                &["op"],
+                json!({
+                    "op": op(),
+                    "ids": ids(),
+                    "from": { "type": "integer", "description": "The shape the others are taken from; the biggest one when left out. The result is on its layer" },
+                    "keep": { "type": "boolean", "description": "Keep the other shapes" }
+                }),
+            ),
+        ),
+        meta(
+            "layout.edit.size",
+            "Grow or Shrink",
+            true,
+            object(
+                &["by"],
+                json!({
+                    "by": { "type": "number", "description": "How far each side moves out, or in when it is negative" },
+                    "ids": ids(),
+                    "into": { "type": "string", "description": "Leave the shapes and draw the result on this layer, as for an implant around a diffusion" }
+                }),
+            ),
+        ),
+        meta(
+            "layout.edit.align",
+            "Align",
+            true,
+            object(
+                &["to"],
+                json!({
+                    "to": { "type": "string", "enum": ["left", "center", "right", "top", "middle", "bottom"] },
+                    "ids": ids(),
+                    "with": { "type": "integer", "description": "The item to line up with; the box around all of them when left out" }
+                }),
+            ),
+        ),
+        meta(
+            "layout.edit.spread",
+            "Space Evenly",
+            true,
+            object(
+                &["along"],
+                json!({
+                    "along": { "type": "string", "enum": ["x", "y"] },
+                    "ids": ids(),
+                    "gap": { "type": "number", "description": "The gap between neighbours; without it the outer two stay where they are" }
+                }),
+            ),
+        ),
+        meta(
+            "layout.layer.combine",
+            "Combine Layers",
+            true,
+            object(
+                &["op", "a", "into"],
+                json!({
+                    "op": op(),
+                    "a": { "type": "string", "description": "A layer, with all that placed cells have on it" },
+                    "b": { "type": "string", "description": "The other layer; only a union does without it" },
+                    "size": { "type": "number", "description": "Grow the result by this, or shrink it" },
+                    "into": layer(),
+                    "replace": { "type": "boolean", "description": "Drop what the open cell already has on `into`" }
+                }),
+            ),
+        ),
+        meta(
+            "layout.tech.info",
+            "PDK Rules",
+            false,
+            object(&[], json!({})),
+        ),
+        meta(
+            "layout.tech.set",
+            "Set PDK",
+            false,
+            object(
+                &[],
+                json!({ "pdk": { "type": "string", "description": "As in `sky130A`; none when left out. Wires and vias follow its rules, and points its grid" } }),
+            ),
+        ),
+        meta(
+            "layout.via.add",
+            "Add Via",
+            true,
+            object(
+                &["lower", "upper", "at"],
+                json!({
+                    "lower": { "type": "string", "description": "A layer to join, as in `68/20`" },
+                    "upper": { "type": "string", "description": "The other one. Layers in between are joined too" },
+                    "at": point(),
+                    "cols": { "type": "integer", "minimum": 1 },
+                    "rows": { "type": "integer", "minimum": 1 },
+                    "lower_along": along(),
+                    "upper_along": along(),
+                    "select": select()
+                }),
+            ),
+        ),
+        meta(
+            "layout.wire.add",
+            "Add Wire",
+            true,
+            object(
+                &["legs"],
+                json!({
+                    "legs": {
+                        "type": "array",
+                        "items": object(&["layer", "points"], json!({
+                            "layer": layer(),
+                            "points": { "type": "array", "items": point() },
+                            "width": { "type": "number", "description": "The least the PDK allows when left out" }
+                        })),
+                        "description": "Each leg starts where the one before ends, with vias where the layer changes. A leg of one point ends the wire on another layer"
+                    },
+                    "select": select()
+                }),
+            ),
         ),
     ]
 }

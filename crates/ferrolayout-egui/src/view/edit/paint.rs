@@ -3,7 +3,7 @@
 
 use egui::{Align2, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 use ferrolayout::{BBox, PathEnds, Shape as LayoutShape, ShapeKind, Transform, path_outline};
-use ferrolayout_engine::{Editor, layer_key};
+use ferrolayout_engine::{Editor, layer_key, via_boxes};
 
 use super::super::{LayoutView, LayoutViewState};
 use super::{Drag, EditTool, only_shape, point, real, reshape};
@@ -117,6 +117,21 @@ impl LayoutView<'_> {
             paint_box_zoom(painter, a, b, &self.style);
         }
         self.paint_draft(painter, rect, state, editor, &draw);
+        if let Some(notice) = &state.edit.notice {
+            let font = FontId::proportional(14.0);
+            let text = painter.layout_no_wrap(notice.clone(), font, self.style.accent);
+            let at = Align2::CENTER_TOP
+                .anchor_size(rect.center_top() + Vec2::new(0.0, 16.0), text.size());
+            let pad = Vec2::new(10.0, 6.0);
+            painter.rect(
+                at.expand2(pad),
+                6.0,
+                self.style.background.gamma_multiply(0.96),
+                line,
+                StrokeKind::Middle,
+            );
+            painter.galley(at.min, text, self.style.accent);
+        }
         state
             .edit
             .notice
@@ -143,7 +158,7 @@ impl LayoutView<'_> {
             _ => edit.draft.first().copied(),
         };
         match edit.tool {
-            EditTool::Box => {
+            EditTool::Box | EditTool::Paint | EditTool::Erase => {
                 if let Some(from) = corner {
                     let b = BBox::point(from.0, from.1).union(BBox::point(at.0, at.1));
                     draw(&box_outline(&b), true);
@@ -155,13 +170,20 @@ impl LayoutView<'_> {
                 draw(&points, false);
             }
             EditTool::Path => {
-                let mut points: Vec<_> = edit.draft.iter().map(|p| point(*p)).collect();
-                points.push(point(at));
-                #[allow(clippy::cast_possible_truncation)] // the cast saturates
-                let width = (edit.width_um / self.layout.dbu_um).round() as i32;
-                match path_outline(&points, width, PathEnds::Flush) {
-                    Some(o) if points.len() > 1 => draw(&o, true),
-                    _ => draw(&[at], false),
+                for leg in &edit.wire.legs {
+                    self.draw_leg(&leg.points, leg.width_um, draw);
+                }
+                let mut points = edit.draft.clone();
+                points.push(at);
+                self.draw_leg(&points, edit.width_um, draw);
+            }
+            EditTool::Via => {
+                let boxes = state
+                    .via_params(editor, at)
+                    .map(|params| via_boxes(editor, &params))
+                    .unwrap_or_default();
+                for b in boxes {
+                    draw(&box_outline(&b), true);
                 }
             }
             EditTool::Place => {
@@ -194,6 +216,17 @@ impl LayoutView<'_> {
                 FontId::proportional(12.0),
                 self.style.accent,
             );
+        }
+    }
+
+    /// One leg of a wire at its width, or a circle where it has only one point yet.
+    fn draw_leg(&self, points: &[(f64, f64)], width_um: f64, draw: &Draw<'_>) {
+        #[allow(clippy::cast_possible_truncation)] // the cast saturates
+        let width = (width_um / self.layout.dbu_um).round() as i32;
+        let whole: Vec<_> = points.iter().map(|p| point(*p)).collect();
+        match path_outline(&whole, width, PathEnds::Flush) {
+            Some(o) if points.len() > 1 => draw(&o, true),
+            _ => draw(points.get(..1).unwrap_or_default(), false),
         }
     }
 

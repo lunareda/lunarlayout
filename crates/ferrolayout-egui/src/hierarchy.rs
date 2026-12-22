@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Collapsible cell hierarchy browser with search, instance counts, and depth-capped recursion.
 
-use egui::{CollapsingHeader, RichText, ScrollArea, TextEdit, Ui};
+use egui::{CollapsingHeader, RichText, ScrollArea, Ui};
 use ferrolayout::{Hierarchy, Layout};
+
+use crate::controls::filter_field;
 
 /// Maximum tree depth rendered in the UI; protects against pathological hierarchies.
 const MAX_TREE_DEPTH: usize = 32;
@@ -38,18 +40,7 @@ fn cell_tree_body(
 ) -> Option<String> {
     let mut picked: Option<String> = None;
 
-    ui.horizontal(|ui| {
-        let clear_w = if state.filter.is_empty() { 0.0 } else { 24.0 };
-        let width = (ui.available_width() - clear_w).max(60.0);
-        ui.add(
-            TextEdit::singleline(&mut state.filter)
-                .hint_text("Filter cells...")
-                .desired_width(width),
-        );
-        if !state.filter.is_empty() && ui.small_button("x").clicked() {
-            state.filter.clear();
-        }
-    });
+    filter_field(ui, &mut state.filter, "Filter cells...");
 
     let needle = state.filter.trim().to_ascii_lowercase();
 

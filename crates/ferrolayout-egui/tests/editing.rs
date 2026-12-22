@@ -3,7 +3,10 @@
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2};
 use ferrolayout::{Layout, ShapeKind};
-use ferrolayout_egui::{EditTool, LayoutView, LayoutViewState};
+use ferrolayout_egui::{
+    EditTool, HierarchyPanelState, LayoutView, LayoutViewState, NoopControlSink, cell_tree,
+    layer_list,
+};
 use ferrolayout_engine::Editor;
 use serde_json::json;
 
@@ -246,5 +249,113 @@ fn a_double_click_opens_the_cell_below_it() -> Result {
             .execute("layout.cell.open", &json!({ "name": "top" }))?;
         s.frame(vec![])?;
     }
+    Ok(())
+}
+
+#[test]
+fn a_wire_is_drawn_through_two_layers_and_areas_are_painted_and_erased() -> Result {
+    let mut s = Screen::new()?;
+    s.editor
+        .execute("layout.tech.set", &json!({ "pdk": "sky130A" }))?;
+    s.editor.execute("layout.grid.set", &json!({ "um": 0.1 }))?;
+    s.key(Key::P, Modifiers::NONE)?;
+    s.click(1.0, 1.0)?;
+    s.click(4.0, 1.0)?;
+    s.key(Key::U, Modifiers::NONE)?;
+    s.click(4.0, 5.0)?;
+    // Up, and with the way back down in the same place nothing has happened.
+    s.key(Key::U, Modifiers::NONE)?;
+    s.key(Key::D, Modifiers::NONE)?;
+    assert_eq!(s.view.edit.layer.as_deref(), Some("69/20"));
+    s.key(Key::Enter, Modifiers::NONE)?;
+    let layers: Vec<_> = {
+        let layout = s.editor.layout();
+        let shapes = s.editor.open_cell().into_iter().flat_map(|c| &c.shapes);
+        shapes.filter_map(|s| layout.layer(s.layer)?.gds).collect()
+    };
+    // Two paths, the cut, and its pads.
+    assert_eq!(layers, [(68, 20), (69, 20), (68, 44), (68, 20), (69, 20)]);
+    assert_eq!(s.shapes()[1], vec![(40, 10), (40, 50)]);
+    s.key(Key::Delete, Modifiers::NONE)?;
+    assert!(s.shapes().is_empty());
+
+    // Undo takes back a corner, and then the via with the leg before it.
+    s.view.edit.layer = Some("68/20".to_owned());
+    s.click(1.0, 1.0)?;
+    s.click(4.0, 1.0)?;
+    s.key(Key::U, Modifiers::NONE)?;
+    s.key(Key::Z, Modifiers::COMMAND)?;
+    assert_eq!(s.view.edit.layer.as_deref(), Some("68/20"));
+    s.click(4.0, 3.0)?;
+    s.key(Key::Enter, Modifiers::NONE)?;
+    assert_eq!(s.shapes(), vec![vec![(10, 10), (40, 10), (40, 30)]]);
+    s.key(Key::Delete, Modifiers::NONE)?;
+
+    s.key(Key::A, Modifiers::NONE)?;
+    s.drag((1.0, 1.0), (3.0, 2.0), Modifiers::NONE)?;
+    s.drag((3.0, 1.0), (5.0, 2.0), Modifiers::NONE)?;
+    assert_eq!(s.shapes(), vec![vec![(10, 10), (50, 20)]]);
+    s.key(Key::E, Modifiers::NONE)?;
+    s.click(2.0, 0.5)?;
+    s.click(4.0, 2.5)?;
+    assert_eq!(
+        s.shapes(),
+        vec![vec![(10, 10), (20, 20)], vec![(40, 10), (50, 20)]]
+    );
+    Ok(())
+}
+
+/// On a phone the tools take several rows, and none of them runs out of the window.
+#[test]
+fn the_tools_fit_a_narrow_window() -> Result {
+    let mut s = Screen::new()?;
+    s.editor
+        .execute("layout.tech.set", &json!({ "pdk": "sky130A" }))?;
+    let mut most: f32 = 0.0;
+    for tool in EditTool::ALL {
+        s.view.edit.tool = tool;
+        let _ = s.ctx.clone().run(RawInput::default(), |ctx| {
+            egui::Window::new("narrow").show(ctx, |ui| {
+                ui.set_width(350.0);
+                let left = ui.min_rect().left();
+                ui.horizontal_wrapped(|ui| {
+                    ferrolayout_egui::view_tools(ui, &mut s.view, &mut NoopControlSink);
+                    ferrolayout_egui::edit_tools(
+                        ui,
+                        &s.editor,
+                        &[],
+                        &mut s.view,
+                        &mut NoopControlSink,
+                    );
+                });
+                most = most.max(ui.min_rect().right() - left);
+            });
+        });
+    }
+    assert!(most <= 351.0, "{most} wide");
+    Ok(())
+}
+
+/// A text in the filters must not make the panel grow with every frame, until no drawing is left.
+#[test]
+fn a_filter_leaves_its_panel_as_wide_as_it_is() -> Result {
+    let s = Screen::new()?;
+    let (mut layers, mut cells) = (LayoutViewState::new(), HierarchyPanelState::default());
+    layers.layer_panel.filter = "met".to_owned();
+    cells.filter = "to".to_owned();
+    let (layout, hierarchy) = (s.editor.layout(), s.editor.hierarchy());
+    let mut widths = Vec::new();
+    for _ in 0..30 {
+        let _ = s.ctx.clone().run(RawInput::default(), |ctx| {
+            let left = egui::SidePanel::left("cells").show(ctx, |ui| {
+                let _ = cell_tree(ui, layout, hierarchy, s.editor.cell(), &mut cells);
+            });
+            let right = egui::SidePanel::right("layers").show(ctx, |ui| {
+                let _ = layer_list(ui, layout, &[], &mut layers);
+            });
+            widths.push((left.response.rect.width(), right.response.rect.width()));
+        });
+    }
+    assert_eq!(widths.get(2), widths.last());
     Ok(())
 }

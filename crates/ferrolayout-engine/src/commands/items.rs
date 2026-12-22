@@ -63,7 +63,7 @@ fn double_area(points: &[Point]) -> i128 {
 }
 
 /// The shape described by exactly one of `rect`, `polygon`, `path` and `text`.
-fn geometry(p: &Params<'_>, layout: &Layout, grid: i32) -> Result<ShapeKind, EditError> {
+pub(super) fn geometry(p: &Params<'_>, layout: &Layout, grid: i32) -> Result<ShapeKind, EditError> {
     let given: Vec<&str> = ["rect", "polygon", "path", "text"]
         .into_iter()
         .filter(|k| p.get(k).is_some())

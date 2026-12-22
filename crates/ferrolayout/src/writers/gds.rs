@@ -34,7 +34,8 @@ impl WriteOptions {
     #[must_use]
     pub fn at(seconds: u64) -> Self {
         let (mut days, rest) = (seconds / 86_400, seconds % 86_400);
-        let leap = |y: u64| y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+        let leap =
+            |y: u64| y.is_multiple_of(4) && (!y.is_multiple_of(100) || y.is_multiple_of(400));
         let mut year = 1970;
         while year < 10_000 && days >= 365 + u64::from(leap(year)) {
             days -= 365 + u64::from(leap(year));

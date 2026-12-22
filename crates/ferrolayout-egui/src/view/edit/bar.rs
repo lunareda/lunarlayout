@@ -2,14 +2,15 @@
 //! The editing controls for a host's toolbar: tools, layer, settings of the tool in hand, and what
 //! can be done with the selection. Everything the keyboard does is here too, for touch screens.
 
-use egui::{Button, ComboBox, DragValue, PopupCloseBehavior, Response, RichText, TextEdit, Ui};
-use ferrolayout::{Layer, LayerStyle, Layout};
+use egui::{Button, DragValue, PopupCloseBehavior, Response, RichText, TextEdit, Ui};
+use ferrolayout::{Layer, LayerStyle};
 use ferrolayout_engine::{Editor, layer_key};
 use serde_json::{Value, json};
 
 use super::super::LayoutViewState;
-use super::{Angles, EditTool};
+use super::{Angles, EditTool, wire};
 use crate::chrome::ControlSink;
+use crate::controls::wrapped_list;
 use crate::layers::format_layer_label;
 
 /// Most entries shown in a list; the filter finds the rest.
@@ -80,45 +81,46 @@ pub fn edit_tools(
         );
     }
     ui.separator();
-    layer_picker(ui, editor.layout(), styles, state, sink);
+    layer_picker(ui, editor, styles, state, sink);
     tool_settings(ui, editor, state, sink);
 
+    // Always there, or the row would wrap and move the drawing with every selection.
+    ui.separator();
     let any = !editor.selection().is_empty();
-    let turns = any || state.edit.tool == EditTool::Place;
-    if turns {
-        ui.separator();
-        let mut button = |ui: &mut Ui, id: &str, label: &str, hint: &str| -> bool {
-            let r = ui.small_button(label).on_hover_text(hint);
-            sink.register_rect(id, r.rect);
-            r.clicked()
-        };
-        if button(
-            ui,
-            "layout.rotate",
-            "Rotate",
-            "Turn a quarter to the left (Q)",
-        ) {
-            state.turn(editor, 90, None);
-        }
-        if button(ui, "layout.flip_x", "Flip H", "Swap left and right (H)") {
-            state.turn(editor, 0, Some("x"));
-        }
-        if button(ui, "layout.flip_y", "Flip V", "Swap top and bottom (J)") {
-            state.turn(editor, 0, Some("y"));
-        }
-        if any
-            && button(
-                ui,
-                "layout.duplicate",
-                "Copy",
-                "Copy to the right (Cmd/Ctrl+D)",
-            )
-        {
-            state.duplicate(editor);
-        }
-        if any && button(ui, "layout.delete", "Delete", "Delete the selection (Del)") {
-            state.edit.push("layout.edit.delete", Value::Null);
-        }
+    let place = state.edit.tool == EditTool::Place;
+    let mut button = |ui: &mut Ui, id: &str, label: &str, on: bool, hint: &str| -> bool {
+        let r = ui
+            .add_enabled(on, Button::new(label).small())
+            .on_hover_text(hint);
+        sink.register_rect(id, r.rect);
+        r.clicked()
+    };
+    let turns = any || place || state.edit.tool == EditTool::Via;
+    if button(
+        ui,
+        "layout.rotate",
+        "Rotate",
+        turns,
+        "Turn a quarter to the left (Q)",
+    ) {
+        state.turn(editor, 90, None);
+    }
+    let flips = place || any && state.edit.tool != EditTool::Via;
+    let hint = "Swap left and right (H)";
+    if button(ui, "layout.flip_x", "Flip H", flips, hint) {
+        state.turn(editor, 0, Some("x"));
+    }
+    let hint = "Swap top and bottom (J)";
+    if button(ui, "layout.flip_y", "Flip V", flips, hint) {
+        state.turn(editor, 0, Some("y"));
+    }
+    let hint = "Copy to the right (Cmd/Ctrl+D)";
+    if button(ui, "layout.duplicate", "Copy", any, hint) {
+        state.duplicate(editor);
+    }
+    let hint = "Delete the selection (Del)";
+    if button(ui, "layout.delete", "Delete", any, hint) {
+        state.edit.push("layout.edit.delete", Value::Null);
     }
 }
 
@@ -142,6 +144,14 @@ fn tool_settings(
                 )
                 .on_hover_text("Width of the wire");
             sink.register_rect("layout.path_width", r.rect);
+            wire::layer_steps(ui, editor, state, sink);
+        }
+        EditTool::Via => wire::via_settings(ui, editor, &mut state.edit, sink),
+        EditTool::Erase => {
+            let r = ui
+                .checkbox(&mut state.edit.erase_all, "All layers")
+                .on_hover_text("Cut every layer that is shown, not only the drawing layer");
+            sink.register_rect("layout.erase_all", r.rect);
         }
         EditTool::Label => {
             let r = ui.add(
@@ -157,8 +167,7 @@ fn tool_settings(
             } else {
                 &state.edit.place.cell
             };
-            let combo = ComboBox::from_id_salt("layout.place_cell")
-                .selected_text(shown)
+            let combo = wrapped_list(ui, "layout.place_cell", shown)
                 .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
                 .show_ui(ui, |ui| cell_list(ui, editor))
                 .inner;
@@ -166,7 +175,7 @@ fn tool_settings(
                 state.edit.place.cell = cell;
             }
         }
-        EditTool::Select | EditTool::Box | EditTool::Polygon => {}
+        EditTool::Select | EditTool::Box | EditTool::Paint | EditTool::Polygon => {}
     }
     if matches!(state.edit.tool, EditTool::Polygon | EditTool::Path) {
         for (angles, label, hint) in [
@@ -178,6 +187,7 @@ fn tool_settings(
                 .on_hover_text(hint);
         }
     }
+    wire::pdk_picker(ui, editor, &mut state.edit, sink);
     let r = ui
         .checkbox(&mut state.edit.snap, "Snap")
         .on_hover_text("Jump to corners and edges near the pointer");
@@ -250,9 +260,32 @@ pub(super) fn layer_label(layer: &Layer, styles: &[LayerStyle]) -> String {
     }
 }
 
-/// Layers to choose from: those of the layout, then those only its layer properties know.
-fn layer_choices(layout: &Layout, styles: &[LayerStyle]) -> Vec<(String, String)> {
-    let known = layout.layers.iter().cloned();
+/// Layers to choose from: those of the layout, then those only its layer properties or its PDK know.
+fn layer_choices(editor: &Editor, styles: &[LayerStyle]) -> Vec<(String, String)> {
+    let layout = editor.layout();
+    let pdk = editor.tech();
+    // Many files have only the numbers of a layer.
+    let known = layout.layers.iter().map(|l| {
+        let unnamed = l.name.is_empty() || l.name == layer_key(l);
+        let named = pdk.filter(|_| unnamed).zip(l.gds);
+        let named = named.filter(|(p, gds)| p.drawn().any(|(g, _)| g == *gds));
+        Layer {
+            gds: l.gds,
+            name: named.map_or_else(|| l.name.clone(), |(p, gds)| p.short_name(gds)),
+        }
+    });
+    let drawn = pdk
+        .into_iter()
+        .flat_map(|p| p.drawn().map(move |(gds, _)| (p, gds)));
+    let of_pdk = drawn
+        .filter(|(_, (l, d))| {
+            layout.layer_by_gds(*l, *d).is_none()
+                && !styles.iter().any(|s| (s.layer, s.datatype) == (*l, *d))
+        })
+        .map(|(p, gds)| Layer {
+            gds: Some(gds),
+            name: p.short_name(gds),
+        });
     let more = styles
         .iter()
         .filter(|s| layout.layer_by_gds(s.layer, s.datatype).is_none())
@@ -262,15 +295,23 @@ fn layer_choices(layout: &Layout, styles: &[LayerStyle]) -> Vec<(String, String)
         });
     known
         .chain(more)
+        .chain(of_pdk)
         .map(|l| (layer_key(&l), layer_label(&l, styles)))
         .collect()
 }
 
+/// What the user reads for the layer that commands call `key`.
+pub(super) fn name_of_key(editor: &Editor, styles: &[LayerStyle], key: &str) -> String {
+    let choices = layer_choices(editor, styles);
+    let known = choices.into_iter().find(|(k, _)| k == key);
+    known.map_or_else(|| key.to_owned(), |(_, label)| label)
+}
+
 /// A list of layers with a filter, where numbers that are not listed can be typed too.
-pub(super) fn layer_list(ui: &mut Ui, layout: &Layout, styles: &[LayerStyle]) -> Option<String> {
+pub(super) fn layer_list(ui: &mut Ui, editor: &Editor, styles: &[LayerStyle]) -> Option<String> {
     let needle = filter(ui, "layers", "Filter, or type 68/20");
     let mut picked = None;
-    let choices = layer_choices(layout, styles);
+    let choices = layer_choices(editor, styles);
     let typed = needle.split_once('/').and_then(|(l, d)| {
         let (l, d) = (l.parse::<u16>().ok()?, d.parse::<u16>().ok()?);
         Some(format!("{l}/{d}"))
@@ -298,30 +339,24 @@ pub(super) fn layer_list(ui: &mut Ui, layout: &Layout, styles: &[LayerStyle]) ->
 
 fn layer_picker(
     ui: &mut Ui,
-    layout: &Layout,
+    editor: &Editor,
     styles: &[LayerStyle],
     state: &mut LayoutViewState,
     sink: &mut dyn ControlSink,
 ) {
-    let current = state.edit.layer.clone();
-    let label = current.as_ref().map_or_else(
+    let label = state.edit.layer.as_ref().map_or_else(
         || "Choose a layer".to_owned(),
-        |key| {
-            let choices = layer_choices(layout, styles);
-            let known = choices.into_iter().find(|(k, _)| k == key);
-            known.map_or_else(|| key.clone(), |(_, label)| label)
-        },
+        |key| name_of_key(editor, styles, key),
     );
-    let combo = ComboBox::from_id_salt("layout.edit_layer")
-        .selected_text(label)
+    let combo = wrapped_list(ui, "layout.edit_layer", &label)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-        .show_ui(ui, |ui| layer_list(ui, layout, styles));
+        .show_ui(ui, |ui| layer_list(ui, editor, styles));
     combo
         .response
         .clone()
         .on_hover_text("The layer to draw on. A click on a name in the layer list sets it too");
     sink.register_rect("layout.edit_layer", combo.response.rect);
     if let Some(Some(key)) = combo.inner {
-        state.set_edit_layer(layout, &key);
+        state.set_edit_layer(editor.layout(), &key);
     }
 }

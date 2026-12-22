@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The commands: their list with parameter schemas, and what each one does to the state.
 
+mod align;
 mod cells;
 mod items;
+mod region;
 mod registry;
+mod route;
 mod select;
 mod transform;
 
@@ -14,6 +17,7 @@ use crate::{EditError, Work};
 
 pub use items::{layer_key, shape_params};
 pub use registry::catalog;
+pub use route::via_boxes;
 pub(crate) use select::{item_box, items_at};
 
 /// Most steps in one batch.
@@ -56,6 +60,17 @@ pub(crate) fn apply(work: &mut Work, id: &str, params: &Value) -> Result<Value, 
         "layout.edit.copy" => transform::copy(work, params),
         "layout.edit.turn" => transform::turn(work, params),
         "layout.edit.delete" => transform::delete(work, params),
+        "layout.edit.merge" => region::merge(work, params),
+        "layout.edit.combine" => region::combine_shapes(work, params),
+        "layout.edit.size" => region::size(work, params),
+        "layout.edit.align" => align::align(work, params),
+        "layout.edit.spread" => align::spread(work, params),
+        "layout.paint" => region::paint(work, params),
+        "layout.erase" => region::erase(work, params),
+        "layout.layer.combine" => region::layers(work, params),
+        "layout.via.add" => route::add_via(work, params),
+        "layout.wire.add" => route::add_wire(work, params),
+        "layout.tech.info" => Ok(route::info(work)),
         "layout.edit.layer" => transform::set_layer(work, params),
         other => Err(EditError::UnknownCommand(other.to_owned())),
     }
@@ -76,9 +91,8 @@ fn batch(work: &mut Work, params: &Value) -> Result<Value, EditError> {
             .and_then(Value::as_str)
             .ok_or_else(|| invalid(format!("step {step} has no `id`")))?;
         let result = match id {
-            "layout.batch" | "layout.undo" | "layout.redo" | "layout.grid.set" | "layout.info" => {
-                Err(invalid("not possible inside a batch"))
-            }
+            "layout.batch" | "layout.undo" | "layout.redo" | "layout.grid.set"
+            | "layout.tech.set" | "layout.info" => Err(invalid("not possible inside a batch")),
             _ => apply(work, id, s.get("params").unwrap_or(&Value::Null)),
         };
         results.push(result.map_err(|source| EditError::Batch {

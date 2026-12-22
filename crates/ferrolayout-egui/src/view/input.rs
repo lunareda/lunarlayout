@@ -149,7 +149,13 @@ impl LayoutView<'_> {
             }
         }
 
-        if (response.hovered() || response.has_focus()) && !ui.ctx().wants_keyboard_input() {
+        // An open list has the keys, also the one that has just closed it.
+        let popup = ui.memory(egui::Memory::any_popup_open);
+        let in_popup = std::mem::replace(&mut state.popup_open, popup) || popup;
+        if (response.hovered() || response.has_focus())
+            && !in_popup
+            && !ui.ctx().wants_keyboard_input()
+        {
             self.follow_keys(ui, rect, state);
         }
     }

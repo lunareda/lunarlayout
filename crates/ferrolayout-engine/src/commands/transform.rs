@@ -13,7 +13,7 @@ use crate::{EditError, Work};
 
 /// A quarter turn, an optional mirror and a shift, in whole numbers, so that nothing is rounded.
 #[derive(Debug, Clone, Copy)]
-struct Rigid {
+pub(super) struct Rigid {
     a: i64,
     b: i64,
     d: i64,
@@ -23,7 +23,7 @@ struct Rigid {
 }
 
 impl Rigid {
-    fn shift(dx: i32, dy: i32) -> Self {
+    pub(super) fn shift(dx: i32, dy: i32) -> Self {
         Self {
             a: 1,
             b: 0,
@@ -93,7 +93,7 @@ impl Rigid {
         Ok(())
     }
 
-    fn apply(&self, cell: &mut Cell, ids: &BTreeSet<ItemId>) -> Result<(), EditError> {
+    pub(super) fn apply(&self, cell: &mut Cell, ids: &BTreeSet<ItemId>) -> Result<(), EditError> {
         for id in ids {
             if let Some(shape) = cell.shape_mut(*id) {
                 self.shape(shape)?;

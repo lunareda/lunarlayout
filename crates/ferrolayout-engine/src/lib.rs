@@ -28,12 +28,20 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ferrolayout::{Cell, Hierarchy, ItemId, Layout, LayoutError, WriteOptions, write_gds};
+use ferrolayout::tech::builtin;
+use ferrolayout::{
+    Cell, Hierarchy, ItemId, Layer, Layout, LayoutError, Profile, WriteOptions, write_gds,
+};
 use serde_json::Value;
 
-pub use commands::{catalog, layer_key, shape_params};
+pub use commands::{catalog, layer_key, shape_params, via_boxes};
 use history::History;
 pub use history::{MAX_ITEMS, MAX_STEPS};
+
+/// Size of a database unit in a new layout: 1 nm, as in the PDKs FerroLayout knows.
+const NEW_DBU_UM: f64 = 0.001;
+/// Drawing grid of a new layout without a PDK, in micrometres.
+const NEW_GRID_UM: f64 = 0.005;
 
 /// What `layout.commands` lists.
 #[derive(Debug, Clone)]
@@ -101,6 +109,8 @@ pub(crate) struct Work {
     measured: Arc<Layout>,
     /// Points are moved onto multiples of this, in database units.
     pub grid: i32,
+    /// The PDK whose rules wires and vias follow.
+    pub tech: Option<&'static Profile>,
 }
 
 impl Work {
@@ -112,6 +122,14 @@ impl Work {
         }
         &self.hierarchy
     }
+}
+
+/// The manufacturing grid of `tech` in the units of `layout`, or 1 where that is finer than a unit.
+fn grid_of(tech: Option<&Profile>, layout: &Layout) -> i32 {
+    let units = tech.map_or(1.0, |t| (t.grid_um() / layout.dbu_um).round());
+    #[allow(clippy::cast_possible_truncation)] // the cast saturates
+    let units = units as i32;
+    units.max(1)
 }
 
 /// The number the next opened layout gets.
@@ -133,7 +151,8 @@ pub struct Editor {
 }
 
 impl Editor {
-    /// Edit `layout`, starting in `cell`, or in the biggest top cell without one.
+    /// Edit `layout`, starting in `cell`, or in the biggest top cell without one. Its layers tell
+    /// which of the built-in PDKs it is drawn for, if any; that also sets the grid.
     ///
     /// # Errors
     /// When `cell` is not in the layout.
@@ -154,12 +173,14 @@ impl Editor {
             selection: BTreeSet::new(),
         };
         let history = History::new(state.clone());
+        let tech = builtin::best_match(&state.layout);
         Ok(Self {
             work: Work {
+                grid: grid_of(tech, &state.layout),
+                tech,
                 measured: state.layout.clone(),
                 state,
                 hierarchy: Arc::new(hierarchy),
-                grid: 1,
             },
             saved: Some(history.current()),
             history,
@@ -167,6 +188,42 @@ impl Editor {
             edits: 0,
             revision: 0,
         })
+    }
+
+    /// An empty layout with one cell. `pdk` can be any name of a built-in PDK, as in `sky130B`; the
+    /// layout then has its layers, and its grid. Another name gives a layout without rules.
+    ///
+    /// # Errors
+    /// When `cell` is not usable as a name.
+    pub fn blank(name: &str, cell: &str, pdk: Option<&str>) -> Result<Self, EditError> {
+        let mut layout = Layout::new(name, NEW_DBU_UM)?;
+        layout.create_cell(cell)?;
+        let tech = pdk.and_then(builtin::by_name);
+        for (gds, _) in tech.into_iter().flat_map(Profile::drawn) {
+            layout.intern_layer(Layer {
+                gds: Some(gds),
+                name: tech.map_or_else(String::new, |t| t.short_name(gds)),
+            });
+        }
+        let mut editor = Self::new(layout, None)?;
+        editor.set_tech(tech);
+        if tech.is_none() {
+            editor.execute("layout.grid.set", &serde_json::json!({ "um": NEW_GRID_UM }))?;
+        }
+        Ok(editor)
+    }
+
+    /// The PDK whose rules wires and vias follow.
+    #[must_use]
+    pub const fn tech(&self) -> Option<&'static Profile> {
+        self.work.tech
+    }
+
+    fn set_tech(&mut self, tech: Option<&'static Profile>) {
+        self.work.tech = tech;
+        if tech.is_some() {
+            self.work.grid = grid_of(tech, &self.work.state.layout);
+        }
     }
 
     #[must_use]
@@ -292,6 +349,23 @@ impl Editor {
                     params::Params::new(params, &self.work.state.layout, 1).length("um")?;
                 Ok(serde_json::json!({ "ok": true }))
             }
+            "layout.tech.set" => {
+                let p = params::Params::new(params, &self.work.state.layout, 1);
+                let tech = match p.text("pdk")? {
+                    None => None,
+                    Some(name) => Some(builtin::by_name(name).ok_or_else(|| {
+                        params::invalid(format!(
+                            "the rules of `{name}` are not built in; `layout.tech.info` lists those that are"
+                        ))
+                    })?),
+                };
+                self.set_tech(tech);
+                self.revision += 1;
+                Ok(serde_json::json!({
+                    "pdk": tech.map(|t| t.name),
+                    "grid_um": params::um(self.work.grid, self.work.state.layout.dbu_um),
+                }))
+            }
             _ => self.run(id, params),
         }
     }
@@ -330,6 +404,7 @@ impl Editor {
             "name": layout.name,
             "dbu_um": layout.dbu_um,
             "grid_um": params::um(self.work.grid, layout.dbu_um),
+            "pdk": self.work.tech.map(|t| t.name),
             "cell": self.work.state.cell,
             "cells": layout.cells.len(),
             "top_cells": layout.top_cells(),

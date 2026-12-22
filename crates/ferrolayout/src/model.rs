@@ -282,6 +282,18 @@ pub struct CellRef {
     pub extras: Option<Box<Extras>>,
 }
 
+impl CellRef {
+    /// Where each copy of the placed cell goes, one at a time: an array can have a billion.
+    pub fn copies(&self) -> impl Iterator<Item = Transform> + '_ {
+        (0..self.array.rows).flat_map(move |row| {
+            (0..self.array.cols).map(move |col| {
+                let (dx, dy) = self.array.offset(col, row);
+                Transform::shift(dx, dy).then_inner(&self.transform)
+            })
+        })
+    }
+}
+
 /// Shapes and placements are each kept in the order of their ids.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Cell {

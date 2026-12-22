@@ -1,0 +1,38 @@
+[
+  { "id": "layout.cell.rename", "params": { "to": "inverter" } },
+
+  { "id": "layout.shape.add", "params": { "layer": "65/20", "rect": [0, 0, 0.99, 0.65], "select": true } },
+  { "id": "layout.edit.size", "params": { "by": 0.125, "into": "93/44" } },
+  { "id": "layout.shape.add", "params": { "layer": "65/20", "rect": [0, 1.6, 0.99, 2.6], "select": true } },
+  { "id": "layout.edit.size", "params": { "by": 0.18, "into": "64/20" } },
+  { "id": "layout.paint", "params": { "layer": "64/20", "rect": [-0.18, 2.78, 1.17, 3.605] } },
+  { "id": "layout.shape.add", "params": { "layer": "94/20", "rect": [-0.125, 1.475, 1.115, 2.725] } },
+  { "id": "layout.shape.add", "params": { "layer": "94/20", "rect": [-0.005, -0.95, 0.995, -0.45] } },
+  { "id": "layout.shape.add", "params": { "layer": "93/44", "rect": [-0.005, 3.05, 0.995, 3.55] } },
+
+  { "id": "layout.wire.add", "params": { "legs": [ { "layer": "66/20", "points": [[0.495, -0.15], [0.495, 2.75]] } ] } },
+
+  { "id": "layout.via.add", "params": { "lower": "65/20", "upper": "67/20", "at": [0.165, 0.325], "lower_along": "y", "upper_along": "y" } },
+  { "id": "layout.via.add", "params": { "lower": "65/20", "upper": "67/20", "at": [0.825, 0.325], "lower_along": "y", "upper_along": "y" } },
+  { "id": "layout.via.add", "params": { "lower": "65/20", "upper": "67/20", "at": [0.165, 2.1], "rows": 2, "lower_along": "y", "upper_along": "y" } },
+  { "id": "layout.via.add", "params": { "lower": "65/20", "upper": "67/20", "at": [0.825, 2.1], "rows": 2, "lower_along": "y", "upper_along": "y" } },
+
+  { "id": "layout.via.add", "params": { "lower": "65/44", "upper": "67/20", "at": [0.495, -0.7], "cols": 2 } },
+  { "id": "layout.via.add", "params": { "lower": "65/44", "upper": "67/20", "at": [0.495, 3.3], "cols": 2 } },
+
+  { "id": "layout.wire.add", "params": { "legs": [ { "layer": "67/20", "points": [[0.165, 0.325], [0.165, -0.7], [0.495, -0.7]] } ] } },
+  { "id": "layout.wire.add", "params": { "legs": [ { "layer": "67/20", "points": [[0.165, 2.1], [0.165, 3.3], [0.495, 3.3]] } ] } },
+  { "id": "layout.wire.add", "params": { "legs": [ { "layer": "67/20", "points": [[0.825, 0.325], [0.825, 2.1]] } ] } },
+  { "id": "layout.wire.add", "params": { "legs": [
+      { "layer": "66/20", "points": [[0.495, 1.125], [0.28, 1.125]] },
+      { "layer": "68/20", "points": [[0.28, 1.125], [-0.6, 1.125]] } ] } },
+
+  { "id": "layout.shape.add", "params": { "layer": "68/16", "rect": [-0.585, 1.055, -0.415, 1.195] } },
+  { "id": "layout.shape.add", "params": { "layer": "67/16", "rect": [0.74, 1.115, 0.91, 1.285] } },
+  { "id": "layout.shape.add", "params": { "layer": "67/16", "rect": [0.08, 2.815, 0.25, 2.985] } },
+  { "id": "layout.shape.add", "params": { "layer": "67/16", "rect": [0.08, -0.485, 0.25, -0.315] } },
+  { "id": "layout.shape.add", "params": { "layer": "68/5", "text": { "at": [-0.5, 1.125], "text": "A" } } },
+  { "id": "layout.shape.add", "params": { "layer": "67/5", "text": { "at": [0.825, 1.2], "text": "Y" } } },
+  { "id": "layout.shape.add", "params": { "layer": "67/5", "text": { "at": [0.165, 2.9], "text": "VPWR" } } },
+  { "id": "layout.shape.add", "params": { "layer": "67/5", "text": { "at": [0.165, -0.4], "text": "VGND" } } }
+]
