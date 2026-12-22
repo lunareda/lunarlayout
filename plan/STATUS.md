@@ -4,7 +4,28 @@
 The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-plan.md),
 [ADR 0001](./adr/0001-layout-editor.md).
 
-## Last completed slice: 5, live DRC (2026-12-22)
+## Last completed slice: 6, schematic and layout together (2026-12-22)
+- **The circuit of a cell** (`crates/ferrolayout/src/circuit/`) is worked out from its shapes and paired
+  with a SPICE netlist by names, sizes and connections. It finds its way with or without labels, and in a
+  layout that is not finished. It is for finding things while drawing; whether both agree is for LVS to say.
+- **Net tool with a schematic:** a click names the net or device in the schematic, over the whole cell. The
+  other way round, what is picked in the schematic is marked and brought into view. In the FerroLayout app
+  the schematic is a netlist file, listed in the Schematic panel and read again when it changes on disk.
+- **Place Devices** (`layout.devices.place`): draws the transistors of the schematic that the layout does
+  not have yet, with their width, length, fingers and copies, wells, implants, contacts and ties, for
+  sky130A, gf180mcuD and ihp-sg13g2, and places the cells it uses. It says which devices it left out and why:
+  resistors, capacitors, bipolar transistors and models without a table are not drawn. Placements keep the
+  device's name, also in the file (GDSII property 61).
+- **`layout.probe`** answers the same questions for scripts and agents.
+- **Checked:** `examples/library_circuits.rs` pairs the cells of the foundries' libraries with their
+  netlists: 423 of 425 of sky130_fd_sc_hd are found whole, and all of the logic cells of GF180 and IHP; what
+  is left are probe pads and I/O cells that are not complete by themselves. `scripts/pdk-rules.sh` runs every
+  kind of transistor through the PDKs' decks in Magic and KLayout, and an inverter that is placed from its
+  schematic and wired also through LVS with Netgen and KLayout: all clean and matching for the three PDKs.
+- **Limits:** a cell with more than 1.5 million shapes is not worked through. The match follows a big cell
+  (over 60,000 shapes) only when drawing pauses.
+
+## Slice 5, live DRC (2026-12-22)
 - **Rules checked while drawing** (`crates/ferrolayout/src/drc/`): width, spacing and notches, area,
   area of holes, cut size, and enclosure, with the rule names of the decks, for sky130A, gf180mcuD and
   ihp-sg13g2. The rules have a table of their own (`drc/rules.rs`): those for drawing (`tech/rules.rs`)
@@ -112,7 +133,7 @@ the next start.
 - FerroSchem builds on these crates without a change, and its layout tests pass (tried in a copy). It
   stays on `v0.1.1`.
 
-## Next: slice 5, live DRC
+## Next: slice 7, the release pass
 See [editor-plan.md](./editor-plan.md).
 
 ## The viewer (2026-12-20)

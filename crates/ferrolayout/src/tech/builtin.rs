@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 
 use super::rules::{self, ViaRule, WireRule};
+use super::transistors::{self, Transistor};
 use super::{Doping, LayerRole, LayerTech, TechMap};
 use crate::model::{LayerId, Layout};
 
@@ -61,6 +62,7 @@ pub struct Profile {
     names: &'static str,
     pub(super) wires: &'static [WireRule],
     pub(super) vias: &'static [ViaRule],
+    pub(super) transistors: &'static [Transistor],
 }
 
 impl std::fmt::Debug for Profile {
@@ -161,6 +163,7 @@ const SKY130: Profile = Profile {
     names: include_str!("pdk_names/sky130A.txt"),
     wires: rules::SKY130_WIRES,
     vias: rules::SKY130_VIAS,
+    transistors: transistors::SKY130,
 };
 
 const GF180: Profile = Profile {
@@ -201,6 +204,7 @@ const GF180: Profile = Profile {
     names: include_str!("pdk_names/gf180mcu.txt"),
     wires: rules::GF180_WIRES,
     vias: rules::GF180_VIAS,
+    transistors: transistors::GF180,
 };
 
 const SG13G2: Profile = Profile {
@@ -247,6 +251,7 @@ const SG13G2: Profile = Profile {
     names: include_str!("pdk_names/sg13g2.txt"),
     wires: rules::SG13G2_WIRES,
     vias: rules::SG13G2_VIAS,
+    transistors: transistors::SG13G2,
 };
 
 pub const PROFILES: [&Profile; 3] = [&SKY130, &GF180, &SG13G2];

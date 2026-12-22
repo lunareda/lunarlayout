@@ -19,6 +19,7 @@
 //!   cross-section, all over a [`DisplayList`].
 //! - [`region`]: union, cut and intersection of areas, and growing them.
 //! - [`drc`]: width, spacing, area and enclosure checked while drawing.
+//! - [`circuit`]: the nets and devices of a cell, and which of a netlist they are.
 //! - [`tech`]: what each layer is ([`TechMap`]): role, stack height, and what joins what.
 //!
 //! Every file is treated as hostile: sizes and counts are checked, hierarchies are walked without
@@ -35,6 +36,7 @@
 use thiserror::Error;
 
 // The folders are private; every module keeps its public path through these re-exports.
+pub mod circuit;
 pub mod drc;
 pub mod edit;
 mod gdsii;
@@ -70,6 +72,7 @@ pub use render::{LayerLook, RenderOptions, layer_looks, render_png, render_svg};
 pub use section::{SectionBar, cross_section};
 pub use tech::builtin::Profile;
 pub use tech::rules::{Overlap, ViaRule, WireRule};
+pub use tech::transistors::{Tie, Transistor};
 pub use tech::{Doping, LayerRole, LayerTech, TechMap};
 pub use writers::{WriteOptions, gzip, write_gds};
 

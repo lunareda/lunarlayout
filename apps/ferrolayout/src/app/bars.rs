@@ -103,6 +103,8 @@ impl FerroLayoutApp {
         ui.checkbox(&mut self.show_layers, "Layers");
         ui.checkbox(&mut self.view.show_hierarchy, "Cells");
         if self.doc.is_some() {
+            ui.checkbox(&mut self.schematic.open, "Schematic")
+                .on_hover_text("Find the nets and devices of the schematic, and place its devices");
             ui.checkbox(&mut self.checks.open, "Checks")
                 .on_hover_text("DRC, LVS and extraction");
         }

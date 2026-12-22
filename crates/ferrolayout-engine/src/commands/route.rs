@@ -65,21 +65,21 @@ pub(super) fn info(work: &Work) -> Value {
 }
 
 /// Lengths of the rules in the units of the layout.
-struct Units {
+pub(super) struct Units {
     /// Database units in a nanometre.
-    per_nm: f64,
+    pub per_nm: f64,
     grid: i32,
 }
 
 impl Units {
-    fn of(work: &Work) -> Self {
+    pub fn of(work: &Work) -> Self {
         Self {
             per_nm: 1e-3 / work.state.layout.dbu_um,
             grid: work.grid,
         }
     }
 
-    fn exact(&self, nm: i32) -> Result<i32, EditError> {
+    pub fn exact(&self, nm: i32) -> Result<i32, EditError> {
         let units = f64::from(nm) * self.per_nm;
         let whole = units.round();
         if (units - whole).abs() > 1e-6 || whole.abs() > f64::from(i32::MAX) {

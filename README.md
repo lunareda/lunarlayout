@@ -8,7 +8,8 @@ Part of the FerroEDA suite alongside FerroSchem and FerroWave.
 
 ## Workspace layout
 - `crates/ferrolayout` — core layout model, bounded readers, GDSII writer, cell hierarchy, display list,
-  spatial index / hit-testing / snapping, live DRC, and headless SVG/PNG export (`wasm32`-clean).
+  spatial index / hit-testing / snapping, live DRC, the circuit drawn in a cell and its match with a
+  netlist, and headless SVG/PNG export (`wasm32`-clean).
 - `crates/ferrolayout-engine` — editing: one command registry with selection, undo and batches, for
   the canvas, scripts and agents alike (`wasm32`-clean).
 - `crates/ferrolayout-verify` — DRC, LVS and extraction through Magic, KLayout and Netgen with the PDKs' own
@@ -39,6 +40,10 @@ cargo run --release --bin ferrolayout -- exec --commands edits.json -o new.gds
 cargo run --release --bin ferrolayout -- exec --pdk sky130A \
   --commands examples/inverter-sky130A.json -o inverter.gds
 
+# An inverter from its netlist: its transistors drawn with their sizes and placed, then wired
+klayout -b -r scripts/inverter.rb -rd pdk=sky130A -rd netlist=inverter > place.json
+cargo run --release --bin ferrolayout -- exec --pdk sky130A --commands place.json -o placed.gds
+
 # The main width, spacing, area and enclosure rules, as the app checks them while one draws
 echo '[{"id":"layout.check"}]' > check.json
 cargo run --release --bin ferrolayout -- exec inverter.gds --commands check.json
@@ -56,8 +61,8 @@ FerroLayout started as a fast read-only viewer and grows into a full physical la
 silicon. Goals:
 - Streaming load of large GDSII and OASIS files.
 - GPU-accelerated navigation on desktop and in the browser.
-- Cross-probing with [FerroSchem](https://github.com/ferro-eda/ferroschem): pick a net, pin or
-  device in the schematic and see its geometry here.
+- Layout and schematic as one with [FerroSchem](https://github.com/ferro-eda/ferroschem): a net or device
+  picked in one is shown in the other (done), and wires that follow the schematic (to come).
 - One command engine for people, scripts and agents, as in FerroSchem.
 
 Inspired by the open-source pioneers of physical design: Magic (interactive, continuous DRC and

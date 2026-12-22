@@ -5,7 +5,9 @@
 //! what the format cannot hold is an error that says where it is.
 
 use crate::LayoutError;
-use crate::gdsii::{Extras, KLAYOUT_CONTEXT, LibrarySource, encode_real, rec, split_records};
+use crate::gdsii::{
+    Extras, KLAYOUT_CONTEXT, LibrarySource, NAME_PROPERTY, encode_real, rec, split_records,
+};
 use crate::model::{Cell, CellRef, Layout, PathEnds, Point, Shape, ShapeKind, Transform};
 
 /// Data types of records.
@@ -335,6 +337,10 @@ impl Writer<'_> {
         }
         self.points(points.into_iter())?;
         self.extras(extras, |k| !is_flag(k) && k != rec::STRANS);
+        if let Some(name) = &r.name {
+            self.int16s(rec::PROPATTR, &[NAME_PROPERTY])?;
+            self.text(rec::PROPVALUE, name)?;
+        }
         self.record(rec::ENDEL, NONE, &[])
     }
 }

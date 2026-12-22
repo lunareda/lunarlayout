@@ -224,6 +224,19 @@ fn array(
     })
 }
 
+/// The name given, or `None` in it to take the name away.
+fn instance_name(p: &Params<'_>) -> Result<Option<Option<String>>, EditError> {
+    let Some(name) = p.text("name")?.map(str::trim) else {
+        return Ok(None);
+    };
+    if name.chars().count() > MAX_TEXT || name.chars().any(char::is_control) {
+        return Err(invalid(
+            "`name` is too long, or holds signs no name can have",
+        ));
+    }
+    Ok(Some((!name.is_empty()).then(|| name.to_owned())))
+}
+
 pub(super) fn add_instance(work: &mut Work, params: &Value) -> Result<Value, EditError> {
     let state = &mut work.state;
     let p = Params::new(params, &state.layout, work.grid);
@@ -242,7 +255,12 @@ pub(super) fn add_instance(work: &mut Work, params: &Value) -> Result<Value, Edi
         f64::from(at.x),
         f64::from(at.y),
     );
-    let id = state.current_mut()?.place(of, transform, array);
+    let name = instance_name(&p)?;
+    let current = state.current_mut()?;
+    let id = current.place(of, transform, array);
+    if let (Some(name), Some(r)) = (name, current.cell_ref_mut(id)) {
+        r.set_instance_name(name);
+    }
     if p.flag("select")? {
         state.selection = [id].into();
     }
@@ -261,6 +279,9 @@ pub(super) fn set_instance(work: &mut Work, params: &Value) -> Result<Value, Edi
         .ok_or_else(|| invalid(format!("no placement {} in `{}`", id.0, state.cell)))?;
     if let Some(of) = p.text("of")? {
         placeable(state, of)?.clone_into(&mut new.cell);
+    }
+    if let Some(name) = instance_name(&p)? {
+        new.set_instance_name(name);
     }
     if let Some(at) = p.point("at")? {
         (new.transform.c, new.transform.f) = (f64::from(at.x), f64::from(at.y));
@@ -394,6 +415,9 @@ fn instance_json(layout: &Layout, r: &CellRef) -> Value {
         "mirror": is_mirrored(t),
         "scale": (t.scale() * 1e9).round() / 1e9,
     });
+    if let (Some(name), Some(o)) = (r.instance_name(), out.as_object_mut()) {
+        o.insert("name".to_owned(), name.into());
+    }
     if r.array.count() > 1
         && let Some(o) = out.as_object_mut()
     {

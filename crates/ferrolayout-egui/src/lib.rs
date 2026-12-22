@@ -30,6 +30,7 @@
 //! - [`stipple`]: repeating 8x8 stipple textures and layer swatches.
 //! - [`layers`]: a searchable list of layers with stipple swatches, hide-empty, and solo controls.
 //! - [`hierarchy`]: a searchable cell hierarchy tree browser.
+//! - [`schematic`]: the nets and devices of the schematic beside the layout, to find and place.
 //! - [`ruler`]: interactive point-to-point distance rulers with vertex/edge snapping.
 #![deny(
     clippy::unwrap_used,
@@ -47,6 +48,7 @@ pub mod layers;
 pub mod look;
 pub mod overlay;
 pub mod ruler;
+pub mod schematic;
 pub mod stipple;
 pub mod tess;
 pub mod view;
@@ -57,8 +59,10 @@ pub use hierarchy::{HierarchyPanelState, cell_tree};
 pub use layers::{LayerPanelState, layer_list, layer_list_with_counts};
 pub use look::DisplayMode;
 pub use ruler::{Ruler, RulerState};
+pub use schematic::{devices_placed, place_devices, schematic_list};
 pub use stipple::StippleAtlas;
 pub use view::{
-    AnalysisState, Angles, EditState, EditTool, LayoutCommand, LayoutView, LayoutViewResponse,
-    LayoutViewState, LiveDrc, Placing, SectionState, ViaChoice, cell_tools, edit_tools, item_panel,
+    AnalysisState, Angles, Click, CrossProbe, EditState, EditTool, LayoutCommand, LayoutView,
+    LayoutViewResponse, LayoutViewState, LiveDrc, Mark, Object, Placing, SectionState, ViaChoice,
+    cell_tools, edit_tools, item_panel,
 };

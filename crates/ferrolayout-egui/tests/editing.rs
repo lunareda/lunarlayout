@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Drawing and changing a layout with the mouse and keyboard, through the widget and the engine.
 
+use std::sync::Arc;
+
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2};
+use ferrolayout::circuit::{Picked, Probe};
 use ferrolayout::{Layout, ShapeKind};
 use ferrolayout_egui::{
-    EditTool, HierarchyPanelState, LayoutView, LayoutViewState, NoopControlSink, cell_tree,
-    layer_list,
+    Click, EditTool, HierarchyPanelState, LayoutView, LayoutViewState, Mark, NoopControlSink,
+    Object, cell_tree, layer_list, place_devices,
 };
 use ferrolayout_engine::Editor;
 use serde_json::json;
@@ -20,6 +23,7 @@ struct Screen {
     /// The tools to change it are out.
     tools: bool,
     hover_um: Option<(f64, f64)>,
+    clicked: Option<Click>,
 }
 
 impl Screen {
@@ -36,6 +40,7 @@ impl Screen {
             time: 0.0,
             tools: true,
             hover_um: None,
+            clicked: None,
         };
         // Shortcuts work while the pointer is over the view.
         screen.frame(vec![])?;
@@ -74,6 +79,7 @@ impl Screen {
                 };
                 let shown = view.show(ui, &mut self.view);
                 self.hover_um = shown.hover_um;
+                self.clicked = shown.click.or(self.clicked.take());
                 commands.extend(shown.commands);
             });
         });
@@ -388,5 +394,54 @@ fn a_filter_leaves_its_panel_as_wide_as_it_is() -> Result {
         });
     }
     assert_eq!(widths.get(2), widths.last());
+    Ok(())
+}
+
+#[test]
+fn a_schematic_is_placed_and_found_from_either_side() -> Result {
+    let netlist: Arc<str> = "\
+.subckt top A Y VSS
+XM1 Y A VSS VSS sky130_fd_pr__nfet_01v8 L=0.15 W=1
+XM2 out Y VSS VSS sky130_fd_pr__nfet_01v8 L=0.15 W=2
+.ends"
+        .into();
+    let mut s = Screen::new()?;
+    s.editor
+        .execute("layout.tech.set", &json!({ "pdk": "sky130A" }))?;
+    s.view.probe.set_netlist(Some(&netlist), None);
+    s.view.probe.keep_listed(true);
+    s.frame(vec![])?;
+    let found = |s: &Screen| s.view.probe.result()?.ok().map(Probe::counts);
+    assert_eq!(found(&s), Some([(0, 2), (0, 4)]));
+    place_devices(&mut s.view);
+    // The command, and then the layout after it.
+    s.frame(vec![])?;
+    s.frame(vec![])?;
+    assert_eq!(found(&s).map(|c| c[0]), Some((2, 2)));
+
+    // The schematic asks where M2 is, and the view goes there: its middle is that of the view.
+    let m2 = Object::Device("M2".to_owned());
+    s.view.probe.go_to(m2.clone());
+    s.view.probe.set_marks(vec![Mark {
+        object: m2,
+        color: None,
+    }]);
+    s.frame(vec![])?;
+    s.frame(vec![])?;
+    // A click there with the net tool leads back to M2, and one on nothing to nothing.
+    s.key(Key::N, Modifiers::NONE)?;
+    let middle = Pos2::new(330.0, 330.0);
+    for (at, wanted) in [(middle, "XM2"), (Pos2::new(650.0, 330.0), "")] {
+        s.time += 1.0;
+        s.button(at, true, Modifiers::NONE)?;
+        s.button(at, false, Modifiers::NONE)?;
+        s.frame(vec![])?;
+        let name = match s.clicked.take().ok_or("nothing was reported")? {
+            Click::On(Picked::Device { schematic, .. }) => schematic.join(","),
+            Click::On(net @ Picked::Net { .. }) => return Err(format!("{net:?}").into()),
+            Click::Nothing => String::new(),
+        };
+        assert_eq!(name, wanted);
+    }
     Ok(())
 }

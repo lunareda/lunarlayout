@@ -221,3 +221,40 @@ fn a_click_picks_the_smallest_item_that_can_be_seen() -> Result {
     assert_eq!(pick(json!({ "at": [9, 9] }))?["selected"], json!([]));
     Ok(())
 }
+
+const INVERTER: &str = ".subckt inv A Y VDD VSS
+XM1 Y A VSS VSS sky130_fd_pr__nfet_01v8 L=0.15 W=1 nf=2 m=1
+XM2 Y A VDD VDD sky130_fd_pr__pfet_01v8 L=0.15 W=2 nf=1 m=3
+XM3 Y A VSS VSS sky130_fd_pr__nfet_01v8 L=0.05 W=1
+XC1 Y VSS sky130_fd_pr__cap_mim_m3_1 W=5 L=5
+.ends
+";
+
+#[test]
+fn devices_of_a_schematic_are_placed_once_and_known_again_from_the_file() -> Result {
+    let mut e = Editor::blank("test", "inv", Some("sky130A"))?;
+    let schematic = json!({ "netlist": INVERTER });
+    let done = e.execute("layout.devices.place", &schematic)?;
+    let names = |list: &Value| -> Vec<Value> {
+        let list = list.as_array().into_iter().flatten();
+        list.map(|d| d["device"].clone()).collect()
+    };
+    assert_eq!(names(&done["placed"]), ["XM1", "XM2"]);
+    // Too short a gate, and a kind that is not drawn: named, not left out in silence.
+    let mut skipped = names(&done["skipped"]);
+    skipped.sort_by_key(ToString::to_string);
+    assert_eq!(skipped, ["XC1", "XM3"]);
+    assert_eq!(e.execute("layout.check", &json!({}))?["count"], 0);
+    assert_eq!(e.undo_label(), Some("Place Devices"));
+
+    let saved = parse_gds(&e.to_gds(&WriteOptions::default())?)?;
+    let mut again = Editor::new(saved, Some("inv"))?;
+    let m2 = json!({ "netlist": INVERTER, "device": "M2" });
+    assert_eq!(again.execute("layout.probe", &m2)?["count"], 3);
+    let more = again.execute("layout.devices.place", &schematic)?;
+    assert_eq!(names(&more["placed"]), Vec::<Value>::new());
+
+    e.execute("layout.undo", &json!({}))?;
+    assert_eq!(e.layout().cells.len(), 1, "one step takes all of it back");
+    Ok(())
+}

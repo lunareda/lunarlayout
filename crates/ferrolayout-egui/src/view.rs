@@ -11,6 +11,7 @@ mod edit;
 mod input;
 mod live;
 mod paint;
+mod probe;
 mod show;
 
 pub use analysis::{AnalysisState, SectionState};
@@ -19,6 +20,7 @@ pub use edit::{
     item_panel,
 };
 pub use live::LiveDrc;
+pub use probe::{Click, CrossProbe, Mark, Object};
 
 use std::collections::{HashMap, HashSet};
 
@@ -35,6 +37,7 @@ use crate::layers::LayerPanelState;
 use crate::look::{DisplayMode, default_mode, focus_weight, hidden_for, layer_paints};
 use crate::overlay::{paint_box_zoom, paint_grid, paint_scale_bar};
 use crate::ruler::{RulerState, paint_rulers};
+use crate::schematic::SchematicPanel;
 use crate::stipple::StippleAtlas;
 use crate::tess::{Tessellated, tessellate};
 
@@ -161,6 +164,8 @@ pub struct LayoutViewState {
     pub layer_panel: LayerPanelState,
     /// Filter state for the cell hierarchy tree.
     pub hierarchy_panel: HierarchyPanelState,
+    /// Filter state for the list of the schematic.
+    pub schematic_panel: SchematicPanel,
     /// Whether the hierarchy sidebar is open alongside the canvas.
     pub show_hierarchy: bool,
     /// Interactive distance ruler state.
@@ -185,6 +190,8 @@ pub struct LayoutViewState {
     pub edit: EditState,
     /// Rules checked while drawing, for a view of an [`Editor`] with its tools out.
     pub live: LiveDrc,
+    /// The schematic beside the layout, and what is shown of it.
+    pub probe: CrossProbe,
 }
 
 impl LayoutViewState {
@@ -268,6 +275,7 @@ impl LayoutViewState {
             || self.highlight.is_some()
             || self.focus.is_some()
             || self.analysis.has_work()
+            || self.probe.shows_any()
             || self.edit.has_escape_work()
     }
 
@@ -286,6 +294,7 @@ impl LayoutViewState {
         self.snap_preview = None;
         self.focus = None;
         self.analysis.cancel();
+        self.probe.clear();
     }
 
     /// Forget the view, as for a new layout.
@@ -299,6 +308,7 @@ impl LayoutViewState {
         let show_gates = self.analysis.show_gates;
         let edit = self.edit.for_another_layout();
         let live = self.live.for_another_layout();
+        let probe = self.probe.for_another_layout();
         *self = Self {
             show_markers,
             show_grid,
@@ -313,6 +323,7 @@ impl LayoutViewState {
             },
             edit,
             live,
+            probe,
             ..Self::default()
         };
     }
@@ -445,6 +456,8 @@ pub struct LayoutViewResponse {
     /// What the pointer is over or what a tool waits for: a gate's size, a traced net, a layer
     /// in the cross-section. For the host's status bar.
     pub info: Option<String>,
+    /// What the net tool clicked on, once, when there is a schematic.
+    pub click: Option<Click>,
     /// Edits the user made, in order, for [`Editor::execute`]. Empty for a view that only shows.
     pub commands: Vec<LayoutCommand>,
 }

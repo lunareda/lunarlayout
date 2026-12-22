@@ -8,7 +8,7 @@ use ferrolayout::{
 };
 use serde_json::{Value, json};
 
-use crate::params::{Params, invalid};
+use crate::params::{Params, invalid, um};
 use crate::{EditError, Work};
 
 pub(super) fn bbox((a, b): (Point, Point)) -> BBox {
@@ -192,4 +192,19 @@ pub(super) fn hidden_layers(
         out.extend(crate::params::find_layer(layout, name)?);
     }
     Ok(out)
+}
+
+/// The box around everything selected, in micrometres: `[x0, y0, x1, y1]`.
+pub(super) fn selection_box(work: &mut Work) -> Value {
+    work.measure();
+    let state = &work.state;
+    let boxes = state.selection.iter();
+    let boxes =
+        boxes.filter_map(|id| item_box(&state.layout, &work.hierarchy, state.current().ok()?, *id));
+    let all = boxes.reduce(BBox::union);
+    let dbu = state.layout.dbu_um;
+    all.map_or(Value::Null, |b| {
+        let all = [b.x0, b.y0, b.x1, b.y1].map(|v| um(v, dbu));
+        json!(all)
+    })
 }

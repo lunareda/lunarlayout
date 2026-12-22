@@ -9,6 +9,7 @@ use ferrolayout_verify::{DrcStatus, LvsStatus, MAX_TIMEOUT_MS, Tool};
 use super::run::Check;
 use super::{Checks, Drc, State, difference_text};
 use crate::document::Document;
+use crate::schematic::netlist_button;
 
 /// Lines listed of one result.
 const LISTED: usize = 200;
@@ -120,19 +121,7 @@ impl Checks {
                 });
                 ui.horizontal(|ui| {
                     ui.label("Schematic");
-                    let name = settings.netlist.rsplit(['/', '\\']).next();
-                    let name = name.filter(|n| !n.is_empty()).unwrap_or("Choose...");
-                    let button = ui.add(Button::new(name).truncate()).on_hover_text(
-                        "The SPICE netlist of the schematic; it can also be dropped here",
-                    );
-                    if button.clicked()
-                        && let Some(path) = rfd::FileDialog::new()
-                            .add_filter("SPICE netlist", &["spice", "sp", "cir", "cdl", "net"])
-                            .add_filter("All files", &["*"])
-                            .pick_file()
-                    {
-                        settings.netlist = path.to_string_lossy().into_owned();
-                    }
+                    netlist_button(ui, &mut settings.netlist);
                 });
             }
             Check::Extraction => {

@@ -119,11 +119,10 @@ impl Checks {
         }
     }
 
-    /// Take the schematic's netlist in `path` for the next LVS.
+    /// Take the schematic's netlist in `path`, also for the next LVS.
     pub fn compare_with(&mut self, path: &Path) {
         self.settings.netlist = path.to_string_lossy().into_owned();
         self.settings.check = Check::Lvs;
-        self.open = true;
     }
 
     /// Another layout is open: what was found is not about it.

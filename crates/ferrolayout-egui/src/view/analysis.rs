@@ -151,7 +151,7 @@ impl LayoutView<'_> {
         let mut info = None;
         let dbu = self.layout.dbu_um;
 
-        if let Some(net) = found.net() {
+        if let Some(net) = found.net().filter(|_| !state.probe.explains_click()) {
             let fill = self.style.accent.gamma_multiply(0.35);
             let stroke = Stroke::new(2.0_f32, self.style.accent);
             for &i in &net.items {

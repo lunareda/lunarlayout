@@ -4,7 +4,7 @@
 mod ask;
 mod bars;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use egui::{Color32, Key, Modifiers, RichText, ViewportCommand};
 use ferrolayout::{
@@ -12,7 +12,7 @@ use ferrolayout::{
 };
 use ferrolayout_egui::{
     LayoutCommand, LayoutView, LayoutViewState, LayoutViewStyle, NoopControlSink, cell_tools,
-    cell_tree, edit_tools, item_panel, layer_list_with_counts,
+    cell_tree, devices_placed, edit_tools, item_panel, layer_list_with_counts, schematic::PLACE,
 };
 
 use ask::{Ask, Next};
@@ -23,6 +23,7 @@ use crate::document::Document;
 use crate::io::{AppError, load_lyp_file, load_lyrdb_file};
 use crate::recovery::{Left, Recovery};
 use crate::save::write_file;
+use crate::schematic::Schematic;
 
 /// Where the settings of the checks are kept from one run to the next.
 pub const CHECKS_KEY: &str = "checks";
@@ -50,6 +51,7 @@ pub struct FerroLayoutApp {
     /// Unsaved work of earlier runs, not opened or discarded yet.
     left: Vec<Left>,
     pub checks: Checks,
+    schematic: Schematic,
 }
 
 impl FerroLayoutApp {
@@ -78,6 +80,7 @@ impl FerroLayoutApp {
             left: recovery.left(),
             recovery,
             checks,
+            schematic: Schematic::default(),
         };
         if let Some(path) = initial_layout {
             app.show(Document::open(&path));
@@ -102,6 +105,7 @@ impl FerroLayoutApp {
                 }
                 self.view.reset();
                 self.checks.forget();
+                self.schematic.notice = None;
                 self.doc = Some(doc);
                 self.status_error = None;
                 true
@@ -199,13 +203,23 @@ impl FerroLayoutApp {
         };
         for command in commands {
             match doc.editor.execute(command.id, &command.params) {
-                Ok(_) => self.status_error = None,
+                Ok(result) => {
+                    self.status_error = None;
+                    let placed = command.id == PLACE;
+                    self.schematic.notice = placed.then(|| devices_placed(&mut self.view, &result));
+                }
                 Err(e) => {
                     self.status_error = Some(e.to_string());
                     break;
                 }
             }
         }
+    }
+
+    /// Take the netlist in `path` as the schematic of this layout.
+    pub fn compare_with(&mut self, path: &Path) {
+        self.checks.compare_with(path);
+        self.schematic.open = true;
     }
 
     fn open_lyp(&mut self, path: PathBuf) {
@@ -319,7 +333,7 @@ impl FerroLayoutApp {
             match ext.as_str() {
                 "lyp" => self.open_lyp(path),
                 "lyrdb" => self.open_lyrdb(path),
-                "spice" | "sp" | "cir" | "cdl" => self.checks.compare_with(&path),
+                "spice" | "sp" | "cir" | "cdl" => self.compare_with(&path),
                 _ => self.request(ctx, Next::Open(Some(path))),
             }
         }
@@ -379,6 +393,15 @@ impl FerroLayoutApp {
                         editor.cell(),
                         &mut self.view.hierarchy_panel,
                     );
+                });
+        }
+        if self.schematic.open {
+            egui::SidePanel::left("ferrolayout_schematic")
+                .default_width(240.0)
+                .max_width(most)
+                .show(ctx, |ui| {
+                    let netlist = &mut self.checks.settings.netlist;
+                    self.schematic.show(ui, editor, &mut self.view, netlist);
                 });
         }
         if self.checks.open {
@@ -454,6 +477,9 @@ impl FerroLayoutApp {
         self.last_truncated = shown.truncated;
         self.last_view_error = shown.error;
         self.last_info = shown.info;
+        if let Some(click) = shown.click {
+            Schematic::clicked(&mut self.view, &click);
+        }
         shown.commands
     }
 }
@@ -489,6 +515,8 @@ impl eframe::App for FerroLayoutApp {
             self.title = title;
         }
 
+        self.schematic
+            .follow(ctx, &self.checks.settings.netlist, &mut self.view);
         if self.checks.poll(ctx, self.doc.as_mut()) {
             self.view.active_marker = None;
             self.view.show_markers = true;

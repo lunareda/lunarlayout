@@ -118,6 +118,12 @@ pub fn load_lyp_file(path: &Path) -> Result<Vec<LayerStyle>, AppError> {
     Ok(parse_lyp(&text)?)
 }
 
+/// Read the SPICE netlist of a schematic.
+pub fn load_netlist_file(path: &Path) -> Result<String, AppError> {
+    let bytes = read_bounded(path, MAX_TEXT_BYTES)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 /// Load KLayout markers from a `.lyrdb` file.
 pub fn load_lyrdb_file(path: &Path) -> Result<Vec<Marker>, AppError> {
     let bytes = read_bounded(path, MAX_TEXT_BYTES)?;

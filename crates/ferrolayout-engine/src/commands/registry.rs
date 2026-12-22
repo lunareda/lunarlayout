@@ -59,6 +59,14 @@ fn with_geometry(mut base: Value) -> Value {
     base
 }
 
+fn netlist() -> Value {
+    json!({ "type": "string", "description": "The schematic as a SPICE netlist: its text, not a file name" })
+}
+
+fn subckt() -> Value {
+    json!({ "type": "string", "description": "The subcircuit of the netlist; the one named like the open cell, or the first, when left out" })
+}
+
 /// Every command of [`Editor::execute`](crate::Editor::execute). All lengths are micrometres.
 #[must_use]
 pub fn catalog() -> Vec<CommandMeta> {
@@ -181,6 +189,7 @@ pub fn catalog() -> Vec<CommandMeta> {
                 json!({
                     "of": { "type": "string", "description": "The cell to place in the open one" },
                     "at": point(),
+                    "name": { "type": "string", "description": "What the placement is called, such as the device of the schematic it stands for" },
                     "angle": { "type": "number", "description": "Degrees, counter-clockwise" },
                     "mirror": { "type": "boolean", "description": "Swap top and bottom before turning" },
                     "scale": number(),
@@ -201,6 +210,7 @@ pub fn catalog() -> Vec<CommandMeta> {
                 json!({
                     "id": { "type": "integer" },
                     "of": { "type": "string", "description": "Another cell in its place" },
+                    "name": { "type": "string", "description": "What the placement is called; an empty text takes the name away" },
                     "at": point(),
                     "angle": number(),
                     "mirror": flag(),
@@ -411,6 +421,35 @@ pub fn catalog() -> Vec<CommandMeta> {
             object(
                 &[],
                 json!({ "box": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4, "description": "[x0, y0, x1, y1] to check; the whole open cell when left out. Finds breaches of the main width, spacing, area and enclosure rules; the PDK's own deck finds more" } }),
+            ),
+        ),
+        meta(
+            "layout.probe",
+            "Find in Schematic",
+            false,
+            object(
+                &["netlist"],
+                json!({
+                    "netlist": netlist(),
+                    "subckt": subckt(),
+                    "net": { "type": "string", "description": "A net of the schematic to find in the open cell" },
+                    "device": { "type": "string", "description": "A device of the schematic to find" },
+                    "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "[x, y]: tells which net or device is there. Without any of the three, tells how much of the schematic is in the layout" },
+                    "limit": { "type": "integer", "description": "Most shapes listed; 200 by default" }
+                }),
+            ),
+        ),
+        meta(
+            "layout.devices.place",
+            "Place Devices",
+            true,
+            object(
+                &["netlist"],
+                json!({
+                    "netlist": netlist(),
+                    "subckt": subckt(),
+                    "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "The lower left corner; beside what the cell has when left out" }
+                }),
             ),
         ),
         meta(

@@ -1,6 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Run a PDK's own KLayout deck. Read by pdk-rules.sh and live-drc.sh, which set $work and $PDK_ROOT.
 
+# KLayout can lock up with its own threads now and then: end it after three minutes, and try once more.
+limited() {
+  for attempt in 1 2; do
+    status=0
+    perl -e 'alarm shift; exec @ARGV or exit 127' 180 "$@" || status=$?
+    [ "$status" = 142 ] || return "$status"
+    echo "stopped after 180 s: $*" >&2
+  done
+  return 1
+}
+
 run_deck() { # name, PDK, cell: checks $work/name.gds, the findings go to $work/name.*lyrdb
   decks="$PDK_ROOT/$2/libs.tech/klayout"
   extra=
@@ -17,12 +28,12 @@ run_deck() { # name, PDK, cell: checks $work/name.gds, the findings go to $work/
         sed -E 's/^( *)def ([A-Za-z_.?!]+(\([^)]*\))?) = (.+)$/\1def \2; \4; end/' "$file" > "$work/$1.rb"
         cp "$work/$1.rb" "$file"
       done
-      deck="$work/$1.deck/gf180mcu.drc"; set -- "$@" -rd variant=D ;;
+      deck="$work/$1.deck/gf180mcu.drc"; set -- "$@" -rd variant=D -rd threads=1 ;;
   esac
   name=$1 cell=$3; shift 3
-  klayout -b -r "$deck" -rd input="$work/$name.gds" -rd report="$work/$name.lyrdb" -rd topcell="$cell" "$@"
+  limited klayout -b -r "$deck" -rd input="$work/$name.gds" -rd report="$work/$name.lyrdb" -rd topcell="$cell" "$@"
   if [ -n "$extra" ]; then
-    klayout -b -r "$extra" -rd input="$work/$name.gds" -rd report="$work/$name.extra.lyrdb" \
+    limited klayout -b -r "$extra" -rd input="$work/$name.gds" -rd report="$work/$name.extra.lyrdb" \
       -rd topcell="$cell" -rd log="$work/$name.extra.log"
   fi
 }

@@ -17,6 +17,7 @@ mod document;
 mod io;
 mod recovery;
 mod save;
+mod schematic;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -238,7 +239,7 @@ fn run_gui(args: &[String]) -> Result<(), AppError> {
             let checks = checks::Checks::new(settings.unwrap_or_default());
             let mut app = FerroLayoutApp::new(layout, lyp, lyrdb, recovery, checks);
             if let Some(path) = netlist {
-                app.checks.compare_with(&path);
+                app.compare_with(&path);
             }
             Ok(Box::new(app))
         }),

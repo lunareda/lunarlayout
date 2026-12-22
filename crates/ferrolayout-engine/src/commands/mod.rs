@@ -4,7 +4,9 @@
 mod align;
 mod cells;
 mod check;
+mod devices;
 mod items;
+mod probe;
 mod region;
 mod registry;
 mod route;
@@ -73,6 +75,8 @@ pub(crate) fn apply(work: &mut Work, id: &str, params: &Value) -> Result<Value, 
         "layout.wire.add" => route::add_wire(work, params),
         "layout.tech.info" => Ok(route::info(work)),
         "layout.check" => check::check(work, params),
+        "layout.probe" => probe::probe(work, params),
+        "layout.devices.place" => devices::place(work, params),
         "layout.edit.layer" => transform::set_layer(work, params),
         other => Err(EditError::UnknownCommand(other.to_owned())),
     }

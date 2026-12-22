@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Draw vias, wires and an inverter with FerroLayout's own commands and check them with the PDKs' rules in
-# Magic and in KLayout. Both are needed: Magic draws contact cuts anew when it reads a file, so it does
+# Draw vias, wires, an inverter and transistors of every kind with FerroLayout's own commands and check them with the PDKs' rules in
+# Magic and in KLayout, and an inverter made from its schematic also with LVS. Both are needed: Magic draws contact cuts anew when it reads a file, so it does
 # not see whether they are placed right. Needs sky130A, gf180mcuD and ihp-sg13g2 in $PDK_ROOT.
 #   PDK_ROOT=~/pdks scripts/pdk-rules.sh
 set -eu
@@ -39,10 +39,31 @@ vias() { # PDK, metals, other layers with a contact
   klayout -b -r scripts/vias.rb -rd metals="$2" -rd low="$3" > "$work/$1.json"
   check "vias-$1" "$1" "$work/$1.json" top
 }
+devices() { # name, PDK
+  klayout -b -r scripts/devices.rb -rd pdk="$1" > "$work/devices-$1.json"
+  check "devices-$1" "$2" "$work/devices-$1.json" top
+}
+inverter() { # PDK: from the schematic to a layout that passes LVS too
+  klayout -b -r scripts/inverter.rb -rd pdk="$1" -rd netlist="$work/$1" > "$work/inverter-$1.json"
+  check "inverter-$1" "$1" "$work/inverter-$1.json" inverter || return 1
+  for tool in netgen klayout; do
+    target/release/ferrolayout lvs "$work/inverter-$1.gds" "$work/$1.$tool.spice" --cell inverter \
+      --pdk "$1" --pdk-root "$PDK_ROOT" --tool $tool > "$work/$1.$tool.log" 2>&1 \
+      && echo "ok      inverter-$1 matches in $tool" \
+      || { echo "FAILED  inverter-$1 in $tool"; tail -n 12 "$work/$1.$tool.log"; return 1; }
+  done
+}
 vias sky130A "67/20 68/20 69/20 70/20 71/20 72/20" "66/20" & a=$!
 vias gf180mcuD "34/0 36/0 42/0 46/0 81/0" "30/0" & b=$!
 vias ihp-sg13g2 "8/0 10/0 30/0 50/0 67/0 126/0 134/0" "5/0" & c=$!
 check inverter sky130A examples/inverter-sky130A.json inverter & d=$!
+devices sky130A sky130A & e=$!
+devices gf180mcuD gf180mcuD & f=$!
+devices gf180mcuD-5v gf180mcuD & g=$!
+devices ihp-sg13g2 ihp-sg13g2 & h=$!
+inverter sky130A & i=$!
+inverter gf180mcuD & j=$!
+inverter ihp-sg13g2 & k=$!
 failed=0
-for job in $a $b $c $d; do wait "$job" || failed=1; done
+for job in $a $b $c $d $e $f $g $h $i $j $k; do wait "$job" || failed=1; done
 exit $failed

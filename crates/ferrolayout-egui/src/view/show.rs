@@ -160,6 +160,14 @@ impl<'a> LayoutView<'a> {
             found.update(cache, tech, &state.analysis, &state.hidden, tol);
             cache.found = found;
         }
+        let more = self.source.is_some_and(|editor| {
+            let now = ui.input(|i| i.time);
+            state.follow_schematic(editor, now, rect)
+        });
+        if more {
+            ui.ctx().request_repaint();
+        }
+        let marked = state.probe.has_shapes();
         {
             let LayoutViewState {
                 center,
@@ -173,7 +181,7 @@ impl<'a> LayoutView<'a> {
             } = state;
             if let (Some(cache), Some(tech)) = (cache.as_ref(), tech.as_ref()) {
                 let focus = hover_focus.or(*focus);
-                let net_shown = cache.found.net().is_some();
+                let net_shown = cache.found.net().is_some() || marked;
                 let weight = |layer: LayerId| {
                     let w = focus_weight(tech, focus, layer);
                     if net_shown { w * 0.35 } else { w }
@@ -204,6 +212,7 @@ impl<'a> LayoutView<'a> {
             ));
         }
         let info = self.paint_analysis(&painter, rect, state, response.hover_pos());
+        let info = self.paint_probe(&painter, rect, state).or(info);
         let info = self.paint_edit(&painter, rect, state).or(info);
         if let Some(editor) = self.editor
             && state.live.advance(editor, state.visible(rect))
@@ -266,6 +275,7 @@ impl<'a> LayoutView<'a> {
             truncated,
             error,
             info,
+            click: state.probe.take_click(),
             commands: state.edit.take_commands(),
         }
     }

@@ -150,10 +150,16 @@ pub fn combine(
 /// The area `outlines` cover together: for each part of it the outline, counter-clockwise, and then its
 /// holes, clockwise, so that the area is always on the left.
 pub(crate) fn merged_rings(outlines: &[Outline]) -> Vec<Vec<Vec<Pt>>> {
-    let contours: Vec<Contour> = outlines.iter().map(|o| contour(o, 1)).collect();
+    combined_rings(outlines, &[], Combine::Union)
+}
+
+/// As [`combine`], with the parts in the form of [`merged_rings`].
+pub(crate) fn combined_rings(a: &[Outline], b: &[Outline], how: Combine) -> Vec<Vec<Vec<Pt>>> {
+    let contours =
+        |side: &[Outline]| -> Vec<Contour> { side.iter().map(|o| contour(o, 1)).collect() };
     #[allow(clippy::cast_precision_loss)] // coordinates of a layout have 32 bits
     let real = |c: &Contour| c.iter().map(|p| (p.x as f64, p.y as f64)).collect();
-    overlay(&contours, &[], Combine::Union)
+    overlay(&contours(a), &contours(b), how)
         .iter()
         .map(|part| part.iter().map(real).collect())
         .collect()

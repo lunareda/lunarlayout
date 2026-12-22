@@ -11,8 +11,10 @@
 //! [`LayerRole::Other`] and are drawn as before.
 
 pub mod builtin;
+pub(crate) mod devices;
 pub mod names;
 pub mod rules;
+pub mod transistors;
 
 use std::collections::HashMap;
 

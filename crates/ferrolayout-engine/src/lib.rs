@@ -23,6 +23,7 @@ mod params;
 mod read;
 #[cfg(test)]
 mod tests;
+mod transistor;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

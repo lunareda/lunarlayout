@@ -12,9 +12,9 @@ use crate::io::{AppError, load_layout_file};
 use crate::save::save_gds;
 
 /// What a file looked like when it was last read or written here.
-type Stamp = (SystemTime, u64);
+pub type Stamp = (SystemTime, u64);
 
-fn stamp(path: &Path) -> Option<Stamp> {
+pub fn stamp(path: &Path) -> Option<Stamp> {
     let meta = fs::metadata(path).ok()?;
     Some((meta.modified().ok()?, meta.len()))
 }

@@ -82,7 +82,29 @@ impl Extras {
         }
         out
     }
+
+    /// Leave out the property `number`.
+    pub(crate) fn remove_property(&mut self, number: u16) {
+        let mut kept = Vec::with_capacity(self.records.len());
+        let mut skip = false;
+        for r in split_records(&self.records) {
+            match (r.get(2), r.get(4..)) {
+                (Some(&rec::PROPATTR), Some(&[hi, lo, ..])) => {
+                    skip = u16::from_be_bytes([hi, lo]) == number;
+                }
+                (Some(&rec::PROPVALUE), _) => {}
+                _ => skip = false,
+            }
+            if !skip {
+                kept.extend(r);
+            }
+        }
+        self.records = kept;
+    }
 }
+
+/// The property that holds the name of a placement, as Magic writes it.
+pub(crate) const NAME_PROPERTY: u16 = 61;
 
 /// What a file held for a cell besides shapes and placements.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
-use crate::gdsii::{CellSource, Extras, LibrarySource};
+use crate::gdsii::{CellSource, Extras, LibrarySource, NAME_PROPERTY};
 
 /// Index of a layer in [`Layout::layers`].
 ///
@@ -273,7 +273,7 @@ impl ArraySpec {
 pub struct CellRef {
     pub id: ItemId,
     pub cell: String,
-    /// Instance name; only Magic has one.
+    /// Its name when that is not in [`Self::extras`]; [`Self::instance_name`] knows both.
     pub name: Option<String>,
     pub transform: Transform,
     pub array: ArraySpec,
@@ -283,6 +283,23 @@ pub struct CellRef {
 }
 
 impl CellRef {
+    /// What the placement is called, such as `M1`. A GDSII file has this in a property.
+    #[must_use]
+    pub fn instance_name(&self) -> Option<String> {
+        self.name.clone().or_else(|| {
+            let properties = self.extras.as_ref()?.properties();
+            let name = properties.into_iter().find(|(n, _)| *n == NAME_PROPERTY)?.1;
+            (!name.is_empty()).then_some(name)
+        })
+    }
+
+    pub fn set_instance_name(&mut self, name: Option<String>) {
+        if let Some(extras) = &mut self.extras {
+            extras.remove_property(NAME_PROPERTY);
+        }
+        self.name = name;
+    }
+
     /// Where each copy of the placed cell goes, one at a time: an array can have a billion.
     pub fn copies(&self) -> impl Iterator<Item = Transform> + '_ {
         (0..self.array.rows).flat_map(move |row| {

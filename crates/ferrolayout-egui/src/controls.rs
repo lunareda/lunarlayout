@@ -124,7 +124,7 @@ pub fn view_tools(ui: &mut Ui, state: &mut LayoutViewState, sink: &mut dyn Contr
             Tool::Net,
             "Net",
             "layout.net",
-            "Click a wire to highlight its whole net (N)",
+            "Click a wire to highlight its whole net, or a device, and find it in the schematic (N)",
         ),
         (
             Tool::Section,
