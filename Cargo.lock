@@ -1128,6 +1128,8 @@ version = "0.1.1"
 dependencies = [
  "egui",
  "ferrolayout",
+ "ferrolayout-engine",
+ "serde_json",
 ]
 
 [[package]]

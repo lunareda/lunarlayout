@@ -241,3 +241,15 @@ fn what_the_format_cannot_hold_is_an_error_not_a_gap() -> Result<(), LayoutError
     assert!(matches!(result, Err(LayoutError::Invalid(m)) if m.contains("metal1")));
     Ok(())
 }
+
+#[test]
+fn a_file_is_dated_in_utc() {
+    for (seconds, time) in [
+        (0, [1970, 1, 1, 0, 0, 0]),
+        (951_782_400, [2000, 2, 29, 0, 0, 0]),
+        (1_798_761_599, [2026, 12, 31, 23, 59, 59]),
+        (1_798_761_600, [2027, 1, 1, 0, 0, 0]),
+    ] {
+        assert_eq!(WriteOptions::at(seconds).time, Some(time), "{seconds}");
+    }
+}

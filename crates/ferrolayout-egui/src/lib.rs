@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! An egui widget that shows a chip layout read by `ferrolayout`, read-only, with the
-//! markers of a design rule check drawn over it.
+//! An egui widget that shows and edits a chip layout, with the markers of a design rule check
+//! drawn over it.
 //!
 //! Like the FerroWave viewer widget, this crate knows nothing of FerroSchem: it depends only on
-//! egui and the layout reader, and takes its chrome colours from the host. It is meant to move to
-//! the FerroLayout repository once it is stable.
+//! egui and the layout crates below it, and takes its chrome colours from the host.
 //!
 //! ### Use
 //! Keep a [`LayoutViewState`] per view and draw a [`LayoutView`] each frame:
@@ -15,6 +14,9 @@
 //!     .markers(&markers)
 //!     .show(ui, &mut state);
 //! ```
+//!
+//! To edit, draw [`LayoutView::editing`] with an [`Editor`](ferrolayout_engine::Editor) and run the
+//! commands of the response on it. [`edit_tools`] and [`item_panel`] are the controls beside it.
 //!
 //! Drag to pan, scroll to zoom about the pointer, right-drag (or Shift+drag) to box-zoom,
 //! double-click or press `F` to see the whole cell. [`LayoutViewState::zoom_to_um`] shows one
@@ -56,4 +58,7 @@ pub use layers::{LayerPanelState, layer_list, layer_list_with_counts};
 pub use look::DisplayMode;
 pub use ruler::{Ruler, RulerState};
 pub use stipple::StippleAtlas;
-pub use view::{AnalysisState, LayoutView, LayoutViewResponse, LayoutViewState, SectionState};
+pub use view::{
+    AnalysisState, Angles, EditState, EditTool, LayoutCommand, LayoutView, LayoutViewResponse,
+    LayoutViewState, Placing, SectionState, cell_tools, edit_tools, item_panel,
+};

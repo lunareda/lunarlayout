@@ -1,6 +1,6 @@
 # FerroLayout
 
-A fast, pure-Rust IC layout viewer, growing into an editor. It reads GDSII (`.gds`, `.gds.gz`), Magic
+A fast, pure-Rust IC layout viewer and editor. It reads GDSII (`.gds`, `.gds.gz`), Magic
 (`.mag`), KLayout layer properties (`.lyp`), and KLayout marker databases (`.lyrdb`), and writes GDSII
 without losing anything it read.
 
@@ -11,15 +11,15 @@ Part of the FerroEDA suite alongside FerroSchem and FerroWave.
   spatial index / hit-testing / snapping, and headless SVG/PNG export (`wasm32`-clean).
 - `crates/ferrolayout-engine` — editing: one command registry with selection, undo and batches, for
   the canvas, scripts and agents alike (`wasm32`-clean).
-- `crates/ferrolayout-egui` — reusable `egui` layout canvas widget with KLayout stipple fills,
+- `crates/ferrolayout-egui` — reusable `egui` layout canvas widget with drawing tools, KLayout stipple fills,
   adaptive micrometre grid, scale bar, box-zoom, interactive distance rulers, shape inspector,
   searchable layer panel, and cell hierarchy browser (`wasm32`-clean).
-- `apps/ferrolayout` — standalone desktop viewer and headless CLI (`inspect` / `render` / `exec`).
+- `apps/ferrolayout` — standalone desktop editor and headless CLI (`inspect` / `render` / `exec`).
 - `xtask` — workspace maintenance checks (`layers`, `brand-check`, `ui-components`, `headers`).
 
 ## Quick start
 ```bash
-# Launch the desktop viewer
+# Launch the desktop app
 cargo run --release --bin ferrolayout -- path/to/chip.gds
 
 # Headless inspection (JSON summary)
@@ -34,10 +34,10 @@ echo '[{"id":"layout.cell.add","params":{"name":"top"}},
 cargo run --release --bin ferrolayout -- exec --commands edits.json -o new.gds
 ```
 
-Editing on the canvas is being built: see [`plan/editor-plan.md`](plan/editor-plan.md).
+What comes next for the editor: [`plan/editor-plan.md`](plan/editor-plan.md).
 
 ## Where it is going
-FerroLayout started as a fast read-only viewer and grows toward a physical layout editor for open
+FerroLayout started as a fast read-only viewer and grows into a full physical layout editor for open
 silicon. Goals:
 - Interactive design-rule feedback while drawing, on spatial indexing in safe Rust.
 - Streaming load of large GDSII and OASIS files.

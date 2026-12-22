@@ -30,6 +30,28 @@ pub(super) fn layer(state: &mut State, name: &str) -> Result<LayerId, EditError>
     Ok(Arc::make_mut(&mut state.layout).intern_layer(Layer { gds, name }))
 }
 
+/// Add a layer that has no shapes yet, so that it can be drawn on by name.
+pub(super) fn add_layer(work: &mut Work, params: &Value) -> Result<Value, EditError> {
+    let state = &mut work.state;
+    let p = Params::new(params, &state.layout, work.grid);
+    let gds = layer_numbers(p.require_text("layer")?)
+        .ok_or_else(|| invalid("`layer` must be two numbers, as in `68/20`"))?;
+    if state.layout.layer_by_gds(gds.0, gds.1).is_some() {
+        return Err(invalid(format!(
+            "the layout already has layer {}/{}",
+            gds.0, gds.1
+        )));
+    }
+    let name = p
+        .text("name")?
+        .map_or_else(|| format!("{}/{}", gds.0, gds.1), str::to_owned);
+    Arc::make_mut(&mut state.layout).intern_layer(Layer {
+        gds: Some(gds),
+        name,
+    });
+    Ok(json!({ "ok": true }))
+}
+
 /// Twice the area of an outline.
 fn double_area(points: &[Point]) -> i128 {
     points
@@ -127,12 +149,7 @@ pub(super) fn add_shape(work: &mut Work, params: &Value) -> Result<Value, EditEr
 pub(super) fn set_shape(work: &mut Work, params: &Value) -> Result<Value, EditError> {
     let state = &mut work.state;
     let p = Params::new(params, &state.layout, work.grid);
-    let id = p
-        .require("id")?
-        .as_u64()
-        .and_then(|n| u32::try_from(n).ok())
-        .map(ItemId)
-        .ok_or_else(|| invalid("`id` must be an item number"))?;
+    let id = p.id("id")?;
     let kind = geometry(&p, &state.layout, work.grid)?;
     let old = state
         .current()?
@@ -152,10 +169,8 @@ pub(super) fn set_shape(work: &mut Work, params: &Value) -> Result<Value, EditEr
     describe(state, id)
 }
 
-pub(super) fn add_instance(work: &mut Work, params: &Value) -> Result<Value, EditError> {
-    let state = &mut work.state;
-    let p = Params::new(params, &state.layout, work.grid);
-    let of = p.require_text("of")?;
+/// The cell a command wants to place, checked against loops.
+fn placeable<'a>(state: &State, of: &'a str) -> Result<&'a str, EditError> {
     if state.layout.cell(of).is_none() {
         return Err(LayoutError::NotFound(format!("no cell `{of}` in the layout")).into());
     }
@@ -165,44 +180,133 @@ pub(super) fn add_instance(work: &mut Work, params: &Value) -> Result<Value, Edi
             state.cell
         )));
     }
+    Ok(of)
+}
+
+fn scale(p: &Params<'_>) -> Result<Option<f64>, EditError> {
+    match p.number("scale")? {
+        Some(s) if s <= 0.0 || s > 1e6 => Err(invalid("`scale` must be above zero")),
+        s => Ok(s),
+    }
+}
+
+/// The number of columns or rows.
+fn copies(p: &Params<'_>, key: &str) -> Result<Option<u32>, EditError> {
+    let Some(n) = p.number(key)? else {
+        return Ok(None);
+    };
+    if !(1.0..=MAX_COPIES).contains(&n) || n.fract() != 0.0 {
+        return Err(invalid(format!(
+            "`{key}` must be a whole number from 1 to {MAX_COPIES}"
+        )));
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // checked
+    Ok(Some(n as u32))
+}
+
+fn array(
+    cols: u32,
+    rows: u32,
+    col_step: (f64, f64),
+    row_step: (f64, f64),
+) -> Result<ArraySpec, EditError> {
+    if (cols > 1 && col_step == (0.0, 0.0)) || (rows > 1 && row_step == (0.0, 0.0)) {
+        return Err(invalid("columns and rows need a step that is not zero"));
+    }
+    if cols == 1 && rows == 1 {
+        return Ok(ArraySpec::single());
+    }
+    Ok(ArraySpec {
+        cols,
+        rows,
+        col_step,
+        row_step,
+    })
+}
+
+pub(super) fn add_instance(work: &mut Work, params: &Value) -> Result<Value, EditError> {
+    let state = &mut work.state;
+    let p = Params::new(params, &state.layout, work.grid);
+    let of = placeable(state, p.require_text("of")?)?;
     let at = p.point("at")?.ok_or_else(|| invalid("`at` is missing"))?;
-    let scale = p.number("scale")?.unwrap_or(1.0);
-    if scale <= 0.0 || scale > 1e6 {
-        return Err(invalid("`scale` must be above zero"));
-    }
-    let copies = |key: &str| -> Result<u32, EditError> {
-        let n = p.number(key)?.unwrap_or(1.0);
-        if !(1.0..=MAX_COPIES).contains(&n) || n.fract() != 0.0 {
-            return Err(invalid(format!(
-                "`{key}` must be a whole number from 1 to {MAX_COPIES}"
-            )));
-        }
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // checked
-        Ok(n as u32)
-    };
-    let (cols, rows) = (copies("cols")?, copies("rows")?);
-    let (dx, dy) = (p.distance("dx")?, p.distance("dy")?);
-    if (cols > 1 && dx == 0) || (rows > 1 && dy == 0) {
-        return Err(invalid("columns need `dx` and rows need `dy`, not zero"));
-    }
-    let array = if cols * rows == 1 {
-        ArraySpec::single()
-    } else {
-        ArraySpec {
-            cols,
-            rows,
-            col_step: (f64::from(dx), 0.0),
-            row_step: (0.0, f64::from(dy)),
-        }
-    };
-    let angle = p.number("angle")?.unwrap_or(0.0);
-    let (x, y) = (f64::from(at.x), f64::from(at.y));
-    let transform = Transform::gds(p.flag("mirror")?, scale, angle, x, y);
+    let array = array(
+        copies(&p, "cols")?.unwrap_or(1),
+        copies(&p, "rows")?.unwrap_or(1),
+        (f64::from(p.distance("dx")?), 0.0),
+        (0.0, f64::from(p.distance("dy")?)),
+    )?;
+    let transform = Transform::gds(
+        p.flag("mirror")?,
+        scale(&p)?.unwrap_or(1.0),
+        p.number("angle")?.unwrap_or(0.0),
+        f64::from(at.x),
+        f64::from(at.y),
+    );
     let id = state.current_mut()?.place(of, transform, array);
     if p.flag("select")? {
         state.selection = [id].into();
     }
     describe(state, id)
+}
+
+/// Change what is given of a placement; the rest of it stays, its id and properties too.
+pub(super) fn set_instance(work: &mut Work, params: &Value) -> Result<Value, EditError> {
+    let state = &mut work.state;
+    let p = Params::new(params, &state.layout, work.grid);
+    let id = p.id("id")?;
+    let mut new = state
+        .current()?
+        .cell_ref(id)
+        .cloned()
+        .ok_or_else(|| invalid(format!("no placement {} in `{}`", id.0, state.cell)))?;
+    if let Some(of) = p.text("of")? {
+        placeable(state, of)?.clone_into(&mut new.cell);
+    }
+    if let Some(at) = p.point("at")? {
+        (new.transform.c, new.transform.f) = (f64::from(at.x), f64::from(at.y));
+    }
+    let (angle, scale) = (p.number("angle")?, scale(&p)?);
+    if angle.is_some() || scale.is_some() || p.get("mirror").is_some() {
+        let t = new.transform;
+        let mirror = match p.get("mirror") {
+            Some(_) => p.flag("mirror")?,
+            None => is_mirrored(&t),
+        };
+        new.transform = Transform::gds(
+            mirror,
+            scale.unwrap_or_else(|| t.scale()),
+            angle.unwrap_or_else(|| angle_of(&t)),
+            t.c,
+            t.f,
+        );
+    }
+    let step = |key: &str, old: (f64, f64)| -> Result<(f64, f64), EditError> {
+        Ok(p.point(key)?
+            .map_or(old, |s| (f64::from(s.x), f64::from(s.y))))
+    };
+    new.array = array(
+        copies(&p, "cols")?.unwrap_or(new.array.cols),
+        copies(&p, "rows")?.unwrap_or(new.array.rows),
+        step("col_step", new.array.col_step)?,
+        step("row_step", new.array.row_step)?,
+    )?;
+    if state.current()?.cell_ref(id) != Some(&new)
+        && let Some(r) = state.current_mut()?.cell_ref_mut(id)
+    {
+        *r = new;
+    }
+    describe(state, id)
+}
+
+/// Whether a placement swaps top and bottom before it turns.
+fn is_mirrored(t: &Transform) -> bool {
+    t.a * t.e - t.b * t.d < 0.0
+}
+
+/// How far a placement is turned, in degrees from 0 up to 360.
+fn angle_of(t: &Transform) -> f64 {
+    let angle = (t.d.atan2(t.a).to_degrees() * 1e6).round() / 1e6;
+    angle.rem_euclid(360.0)
 }
 
 fn describe(state: &State, id: ItemId) -> Result<Value, EditError> {
@@ -219,11 +323,13 @@ fn point_json(p: Point, dbu: f64) -> Value {
     json!([um(p.x, dbu), um(p.y, dbu)])
 }
 
-fn shape_json(layout: &Layout, shape: &Shape) -> Value {
-    let dbu = layout.dbu_um;
+/// What `layout.shape.add` and `layout.shape.set` take for a shape: the key and its value.
+#[must_use]
+pub fn shape_params(kind: &ShapeKind, dbu_um: f64) -> (&'static str, Value) {
+    let dbu = dbu_um;
     let list =
         |points: &[Point]| -> Vec<Value> { points.iter().map(|p| point_json(*p, dbu)).collect() };
-    let (key, geometry) = match &shape.kind {
+    match kind {
         ShapeKind::Rect(a, b) => (
             "rect",
             json!([um(a.x, dbu), um(a.y, dbu), um(b.x, dbu), um(b.y, dbu)]),
@@ -248,11 +354,23 @@ fn shape_json(layout: &Layout, shape: &Shape) -> Value {
         ShapeKind::Text { at, text } => {
             ("text", json!({ "at": point_json(*at, dbu), "text": text }))
         }
-    };
+    }
+}
+
+/// How commands name a layer: by its numbers where it has them.
+#[must_use]
+pub fn layer_key(layer: &Layer) -> String {
+    layer
+        .gds
+        .map_or_else(|| layer.name.clone(), |(l, d)| format!("{l}/{d}"))
+}
+
+fn shape_json(layout: &Layout, shape: &Shape) -> Value {
+    let (key, geometry) = shape_params(&shape.kind, layout.dbu_um);
     let layer = layout.layer(shape.layer);
     let mut out = json!({
         "id": shape.id.0,
-        "layer": layer.map(|l| l.gds.map_or_else(|| l.name.clone(), |(l, d)| format!("{l}/{d}"))),
+        "layer": layer.map(layer_key),
         "layer_name": layer.map(|l| l.name.as_str()),
     });
     if let Some(o) = out.as_object_mut() {
@@ -268,14 +386,12 @@ fn shape_json(layout: &Layout, shape: &Shape) -> Value {
 fn instance_json(layout: &Layout, r: &CellRef) -> Value {
     let dbu = layout.dbu_um;
     let t = &r.transform;
-    let mirror = t.a * t.e - t.b * t.d < 0.0;
-    let angle = (t.d.atan2(t.a).to_degrees() * 1e6).round() / 1e6;
     let mut out = json!({
         "id": r.id.0,
         "of": r.cell,
         "at": [um(t.c, dbu), um(t.f, dbu)],
-        "angle": angle.rem_euclid(360.0),
-        "mirror": mirror,
+        "angle": angle_of(t),
+        "mirror": is_mirrored(t),
         "scale": (t.scale() * 1e9).round() / 1e9,
     });
     if r.array.count() > 1

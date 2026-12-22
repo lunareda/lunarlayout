@@ -1,6 +1,6 @@
 [package]
 name = "ferrolayout-egui"
-description = "Standalone egui widget for viewing chip layouts with stippled layers, cell hierarchy, rulers, and DRC markers"
+description = "egui widget for viewing and editing chip layouts, with stippled layers, cell hierarchy, rulers, and DRC markers"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,6 +10,8 @@ rust-version.workspace = true
 [dependencies]
 egui.workspace = true
 ferrolayout.workspace = true
+ferrolayout-engine.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

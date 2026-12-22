@@ -170,6 +170,36 @@ fn turning_keeps_shapes_and_placements_together() -> Result {
 }
 
 #[test]
+fn a_placement_keeps_what_is_not_changed() -> Result {
+    let mut e = editor()?;
+    let placed =
+        json!({ "of": "via", "at": [1, 2], "angle": 90, "mirror": true, "cols": 3, "dx": 0.5 });
+    e.execute("layout.instance.add", &placed)?;
+    let set = json!({ "id": 0, "angle": 180, "rows": 2, "row_step": [0, 0.4] });
+    let new = e.execute("layout.instance.set", &set)?;
+    assert_eq!(new["at"], json!([1.0, 2.0]));
+    assert_eq!(
+        (&new["angle"], &new["mirror"]),
+        (&json!(180.0), &json!(true))
+    );
+    assert_eq!(
+        (&new["cols"], &new["col_step"]),
+        (&json!(3), &json!([0.5, 0.0]))
+    );
+    // The same again is no edit, and a loop or a row without a step is refused.
+    let edits = e.edits();
+    e.execute("layout.instance.set", &set)?;
+    assert_eq!(e.edits(), edits);
+    for bad in [
+        json!({ "id": 0, "of": "top" }),
+        json!({ "id": 0, "row_step": [0, 0] }),
+    ] {
+        assert!(e.execute("layout.instance.set", &bad).is_err(), "{bad}");
+    }
+    Ok(())
+}
+
+#[test]
 fn a_click_picks_the_smallest_item_that_can_be_seen() -> Result {
     let mut e = editor()?;
     e.execute(

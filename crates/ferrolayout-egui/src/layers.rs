@@ -9,6 +9,7 @@ use egui::{RichText, ScrollArea, Sense, TextEdit, Ui, Vec2};
 use ferrolayout::{
     Hierarchy, LayerCount, LayerId, LayerLook, LayerStyle, Layout, StipplePattern, layer_looks,
 };
+use ferrolayout_engine::layer_key;
 
 use crate::look::{Fill, LayerPaint, layer_paints};
 use crate::stipple::paint_swatch;
@@ -127,6 +128,7 @@ fn layer_list_body(
     let mut solo_target: Option<LayerId> = None;
     let mut show_all = false;
     let mut hide_all = false;
+    let mut draw_on: Option<String> = None;
 
     ScrollArea::vertical()
         .id_salt("layout_view_layers")
@@ -194,7 +196,20 @@ fn layer_list_body(
                     };
                     let text = RichText::new(text).small();
                     let text = if focused { text.strong() } else { text };
-                    let cb = ui.checkbox(&mut shown, text);
+                    let drawn_on = state.edit.layer.as_deref() == Some(layer_key(layer).as_str());
+                    // While editing, the box hides a layer and its name picks it to draw on.
+                    let cb = if state.edit.on {
+                        let cb = ui.checkbox(&mut shown, "");
+                        let name = ui
+                            .selectable_label(drawn_on, text)
+                            .on_hover_text("Draw on this layer");
+                        if name.clicked() {
+                            draw_on = Some(layer_key(layer));
+                        }
+                        cb
+                    } else {
+                        ui.checkbox(&mut shown, text)
+                    };
                     let cb = match pdk_name {
                         Some((profile, _)) => cb.on_hover_text(format!(
                             "Name from the built-in {profile} profile; the file has none"
@@ -230,6 +245,10 @@ fn layer_list_body(
             }
         });
 
+    if let Some(key) = draw_on {
+        state.set_edit_layer(layout, &key);
+        changed = true;
+    }
     if let Some(target) = solo_target {
         state.hidden = all_layer_ids(layout).filter(|&id| id != target).collect();
         changed = true;
@@ -256,7 +275,7 @@ fn has_own_name(layer: &ferrolayout::Layer) -> bool {
     }
 }
 
-fn format_layer_label(layer: &ferrolayout::Layer) -> String {
+pub(crate) fn format_layer_label(layer: &ferrolayout::Layer) -> String {
     match (&layer.gds, layer.name.is_empty()) {
         (Some((n, d)), false) if !layer.name.contains(&format!("{n}/{d}")) => {
             format!("{}  {n}/{d}", layer.name)

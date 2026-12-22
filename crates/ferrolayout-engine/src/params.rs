@@ -175,6 +175,14 @@ impl<'a> Params<'a> {
         ))
     }
 
+    pub fn id(&self, key: &str) -> Result<ItemId, EditError> {
+        self.require(key)?
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .map(ItemId)
+            .ok_or_else(|| invalid(format!("`{key}` must be an item number")))
+    }
+
     /// Item ids, or `None` when the key is left out.
     pub fn ids(&self, key: &str) -> Result<Option<Vec<ItemId>>, EditError> {
         let bad = || invalid(format!("`{key}` must be a list of item numbers"));

@@ -20,16 +20,18 @@
 mod commands;
 mod history;
 mod params;
+mod read;
 #[cfg(test)]
 mod tests;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use ferrolayout::{Cell, Hierarchy, ItemId, Layout, LayoutError, WriteOptions, write_gds};
 use serde_json::Value;
 
-pub use commands::catalog;
+pub use commands::{catalog, layer_key, shape_params};
 use history::History;
 pub use history::{MAX_ITEMS, MAX_STEPS};
 
@@ -112,11 +114,18 @@ impl Work {
     }
 }
 
+/// The number the next opened layout gets.
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
 /// An open layout with its selection and history.
 #[derive(Debug, Clone)]
 pub struct Editor {
     work: Work,
     history: History,
+    /// Tells open layouts apart; a clone is the same one.
+    id: u64,
+    /// Grows with every change of the layout itself.
+    edits: u64,
     /// Grows with every change of layout, cell or selection, for hosts that keep something derived.
     revision: u64,
     /// The history step that matches the file.
@@ -154,6 +163,8 @@ impl Editor {
             },
             saved: Some(history.current()),
             history,
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            edits: 0,
             revision: 0,
         })
     }
@@ -184,6 +195,25 @@ impl Editor {
         self.revision
     }
 
+    /// The same number for as long as this layout is open, and another one for every other layout.
+    #[must_use]
+    pub const fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// As [`Self::revision`], but only for changes of the layout: what was drawn from it is still
+    /// right while this stays the same.
+    #[must_use]
+    pub const fn edits(&self) -> u64 {
+        self.edits
+    }
+
+    /// Points are moved onto multiples of this, in database units.
+    #[must_use]
+    pub const fn grid(&self) -> i32 {
+        self.work.grid
+    }
+
     /// The label of the step that undo would take back.
     #[must_use]
     pub fn undo_label(&self) -> Option<&str> {
@@ -211,6 +241,30 @@ impl Editor {
 
     pub fn mark_saved(&mut self) {
         self.saved = Some(self.history.current());
+    }
+
+    /// Whether GDSII has a place for its layers. Magic names layers instead of numbering them, so
+    /// changes to a `.mag` layout could not be saved.
+    #[must_use]
+    pub fn has_gds_layers(&self) -> bool {
+        self.layout().layers.iter().all(|l| l.gds.is_some())
+    }
+
+    /// The history step shown now, for [`Self::mark_step_saved`].
+    #[must_use]
+    pub fn step(&self) -> u64 {
+        self.history.current()
+    }
+
+    /// As [`Self::mark_saved`], for a host that writes the file while the user goes on editing:
+    /// `step` is what was shown when the bytes were made.
+    pub const fn mark_step_saved(&mut self, step: u64) {
+        self.saved = Some(step);
+    }
+
+    /// Count as changed until the next save, as work recovered after a crash does.
+    pub const fn mark_unsaved(&mut self) {
+        self.saved = None;
     }
 
     /// Run one command.
@@ -253,6 +307,7 @@ impl Editor {
             // Undo selects what was selected when the edit was made.
             self.history.leave(&before);
             self.history.push(label, self.work.state.clone());
+            self.edits += 1;
             self.revision += 1;
         } else if before.cell != self.work.state.cell
             || before.selection != self.work.state.selection
@@ -265,6 +320,7 @@ impl Editor {
     fn show(&mut self, state: State) {
         self.work.state = state;
         self.work.measure();
+        self.edits += 1;
         self.revision += 1;
     }
 

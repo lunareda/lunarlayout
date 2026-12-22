@@ -25,7 +25,9 @@ pub fn save_gds(editor: &Editor, path: &Path) -> Result<(), AppError> {
             path.display()
         )));
     }
-    let mut bytes = editor.to_gds(&WriteOptions { time: now() })?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok();
+    let options = now.map_or_else(WriteOptions::default, |t| WriteOptions::at(t.as_secs()));
+    let mut bytes = editor.to_gds(&options)?;
     if ext == "gz" {
         bytes = gzip(&bytes);
     }
@@ -33,40 +35,6 @@ pub fn save_gds(editor: &Editor, path: &Path) -> Result<(), AppError> {
         path: path.display().to_string(),
         source,
     })
-}
-
-/// The time in UTC as year, month, day, hour, minute, second.
-fn now() -> Option<[i16; 6]> {
-    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
-    let (mut days, rest) = (seconds / 86_400, seconds % 86_400);
-    let leap = |y: u64| y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
-    let mut year = 1970;
-    while days >= 365 + u64::from(leap(year)) {
-        days -= 365 + u64::from(leap(year));
-        year += 1;
-    }
-    let february = 28 + u64::from(leap(year));
-    let mut month = 1;
-    for length in [31, february, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] {
-        if days < length {
-            break;
-        }
-        days -= length;
-        month += 1;
-    }
-    let mut out = [0; 6];
-    let parts = [
-        year,
-        month,
-        days + 1,
-        rest / 3600,
-        rest / 60 % 60,
-        rest % 60,
-    ];
-    for (slot, part) in out.iter_mut().zip(parts) {
-        *slot = i16::try_from(part).ok()?;
-    }
-    Some(out)
 }
 
 /// Links followed before a path is taken to be a loop.

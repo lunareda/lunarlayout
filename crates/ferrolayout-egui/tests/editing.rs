@@ -1,0 +1,250 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Drawing and changing a layout with the mouse and keyboard, through the widget and the engine.
+
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2};
+use ferrolayout::{Layout, ShapeKind};
+use ferrolayout_egui::{EditTool, LayoutView, LayoutViewState};
+use ferrolayout_engine::Editor;
+use serde_json::json;
+
+type Result = std::result::Result<(), Box<dyn std::error::Error>>;
+
+struct Screen {
+    ctx: egui::Context,
+    editor: Editor,
+    view: LayoutViewState,
+    time: f64,
+    /// The tools to change it are out.
+    tools: bool,
+    hover_um: Option<(f64, f64)>,
+}
+
+impl Screen {
+    fn new() -> std::result::Result<Self, Box<dyn std::error::Error>> {
+        let mut layout = Layout::new("test", 0.001)?;
+        layout.create_cell("via")?;
+        layout.create_cell("top")?;
+        let mut editor = Editor::new(layout, Some("top"))?;
+        editor.execute("layout.grid.set", &json!({ "um": 0.1 }))?;
+        let mut screen = Self {
+            ctx: egui::Context::default(),
+            editor,
+            view: LayoutViewState::new(),
+            time: 0.0,
+            tools: true,
+            hover_um: None,
+        };
+        // Shortcuts work while the pointer is over the view.
+        screen.frame(vec![])?;
+        screen.at(0.0, 0.0)?;
+        let layout = screen.editor.layout().clone();
+        screen.view.set_edit_layer(&layout, "68/20");
+        Ok(screen)
+    }
+
+    fn frame(&mut self, events: Vec<Event>) -> Result {
+        self.time += 0.05;
+        let modifiers = events
+            .iter()
+            .find_map(|e| match e {
+                Event::PointerButton { modifiers, .. } | Event::Key { modifiers, .. } => {
+                    Some(*modifiers)
+                }
+                _ => None,
+            })
+            .unwrap_or_default();
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(660.0))),
+            time: Some(self.time),
+            modifiers,
+            events,
+            ..RawInput::default()
+        };
+        let mut commands = Vec::new();
+        let _ = self.ctx.clone().run(input, |ctx| {
+            let frame = egui::CentralPanel::default().frame(egui::Frame::NONE);
+            frame.show(ctx, |ui| {
+                let view = if self.tools {
+                    LayoutView::editing(&self.editor)
+                } else {
+                    LayoutView::viewing(&self.editor)
+                };
+                let shown = view.show(ui, &mut self.view);
+                self.hover_um = shown.hover_um;
+                commands.extend(shown.commands);
+            });
+        });
+        for c in commands {
+            self.editor.execute(c.id, &c.params)?;
+        }
+        Ok(())
+    }
+
+    /// The place on screen of a point in micrometres, found from two places the view reports.
+    fn at(&mut self, x: f64, y: f64) -> std::result::Result<Pos2, Box<dyn std::error::Error>> {
+        let mut seen = Vec::new();
+        for p in [Pos2::new(100.0, 100.0), Pos2::new(500.0, 500.0)] {
+            self.frame(vec![Event::PointerMoved(p)])?;
+            seen.push(self.hover_um.ok_or("the pointer is not over the view")?);
+        }
+        let (a, b) = (seen[0], seen[1]);
+        #[allow(clippy::cast_possible_truncation)] // screen pixels
+        let to = |v: f64, a: f64, b: f64| (100.0 + (v - a) / (b - a) * 400.0) as f32;
+        Ok(Pos2::new(to(x, a.0, b.0), to(y, a.1, b.1)))
+    }
+
+    fn button(&mut self, pos: Pos2, pressed: bool, modifiers: Modifiers) -> Result {
+        self.frame(vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers,
+            },
+        ])
+    }
+
+    fn click(&mut self, x: f64, y: f64) -> Result {
+        // Long enough after the last click not to be a double click.
+        self.time += 1.0;
+        let p = self.at(x, y)?;
+        self.button(p, true, Modifiers::NONE)?;
+        self.button(p, false, Modifiers::NONE)
+    }
+
+    fn drag(&mut self, from: (f64, f64), to: (f64, f64), modifiers: Modifiers) -> Result {
+        self.time += 1.0;
+        let (a, b) = (self.at(from.0, from.1)?, self.at(to.0, to.1)?);
+        self.frame(vec![Event::PointerMoved(a)])?;
+        self.button(a, true, modifiers)?;
+        self.frame(vec![Event::PointerMoved(a.lerp(b, 0.5))])?;
+        self.frame(vec![Event::PointerMoved(b)])?;
+        self.button(b, false, modifiers)
+    }
+
+    fn key(&mut self, key: Key, modifiers: Modifiers) -> Result {
+        self.frame(vec![Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }])
+    }
+
+    /// The boxes and the corner counts of the open cell, in units of 0.1 um.
+    fn shapes(&self) -> Vec<Vec<(i32, i32)>> {
+        let cell = self.editor.open_cell();
+        let shapes = cell.iter().flat_map(|c| &c.shapes);
+        let points = shapes.map(|s| match &s.kind {
+            ShapeKind::Rect(a, b) => vec![*a, *b],
+            ShapeKind::Polygon(p) | ShapeKind::Path { points: p, .. } => p.clone(),
+            ShapeKind::Text { at, .. } => vec![*at],
+        });
+        points
+            .map(|p| p.iter().map(|p| (p.x / 100, p.y / 100)).collect())
+            .collect()
+    }
+}
+
+#[test]
+fn a_cell_is_drawn_and_changed_with_the_mouse() -> Result {
+    let mut s = Screen::new()?;
+    // A box by dragging, then moved, copied, reshaped and taken back.
+    s.key(Key::B, Modifiers::NONE)?;
+    s.drag((1.0, 1.0), (3.0, 2.0), Modifiers::NONE)?;
+    assert_eq!(s.shapes(), vec![vec![(10, 10), (30, 20)]]);
+    s.key(Key::V, Modifiers::NONE)?;
+    s.drag((1.7, 1.6), (2.7, 3.6), Modifiers::NONE)?;
+    assert_eq!(s.shapes(), vec![vec![(20, 30), (40, 40)]]);
+    s.drag((2.7, 3.6), (2.7, 6.6), Modifiers::ALT)?;
+    assert_eq!(s.shapes().len(), 2);
+    assert_eq!(s.shapes()[1], vec![(20, 60), (40, 70)]);
+    s.drag((4.0, 7.0), (5.0, 8.0), Modifiers::NONE)?;
+    assert_eq!(s.shapes()[1], vec![(20, 60), (50, 80)]);
+    s.key(Key::Z, Modifiers::COMMAND)?;
+    assert_eq!(s.shapes()[1], vec![(20, 60), (40, 70)]);
+    // A drag over nothing selects what is inside, and Delete removes it.
+    s.drag((0.5, 5.0), (6.0, 9.0), Modifiers::NONE)?;
+    assert_eq!(s.editor.selection().len(), 1);
+    s.key(Key::Delete, Modifiers::NONE)?;
+    assert_eq!(s.shapes(), vec![vec![(20, 30), (40, 40)]]);
+    // An outline: the last corner is found from the first, as all sides are level or upright.
+    s.key(Key::O, Modifiers::NONE)?;
+    for (x, y) in [(6.0, 1.0), (8.0, 1.0), (8.0, 4.0)] {
+        s.click(x, y)?;
+    }
+    s.key(Key::Enter, Modifiers::NONE)?;
+    let corners = vec![(60, 10), (80, 10), (80, 40), (60, 40)];
+    assert_eq!(s.shapes().get(1), Some(&corners));
+    // Esc leaves the tool, and a click on nothing the selection.
+    s.key(Key::Escape, Modifiers::NONE)?;
+    assert_eq!(s.view.edit.tool, EditTool::Select);
+    s.click(9.0, 9.0)?;
+    assert!(s.editor.selection().is_empty());
+    Ok(())
+}
+
+/// Looking at a layout and changing it are two ways to use one view.
+#[test]
+fn the_view_stays_when_the_tools_are_put_away() -> Result {
+    let mut s = Screen::new()?;
+    s.view.zoom_to_um([2.0, 1.0, 3.0, 2.0]);
+    s.frame(vec![])?;
+    let place = s.at(2.5, 1.5)?;
+    s.tools = false;
+    assert_eq!(s.at(2.5, 1.5)?, place);
+    // What changes the layout from elsewhere shows, and nothing here does.
+    let add = json!({ "layer": "68/20", "rect": [2, 1, 3, 2] });
+    s.editor.execute("layout.shape.add", &add)?;
+    let edits = s.editor.edits();
+    s.button(place, true, Modifiers::NONE)?;
+    s.button(place, false, Modifiers::NONE)?;
+    assert!(s.view.selected.is_some(), "the new shape is picked");
+    assert_eq!((s.at(2.5, 1.5)?, s.editor.edits()), (place, edits));
+    s.tools = true;
+    assert_eq!(s.at(2.5, 1.5)?, place);
+    Ok(())
+}
+
+#[test]
+fn a_double_click_opens_the_cell_below_it() -> Result {
+    let mut s = Screen::new()?;
+    for (id, params) in [
+        ("layout.cell.open", json!({ "name": "via" })),
+        (
+            "layout.shape.add",
+            json!({ "layer": "68/20", "rect": [0, 0, 2, 1] }),
+        ),
+        ("layout.cell.open", json!({ "name": "top" })),
+        ("layout.instance.add", json!({ "of": "via", "at": [1, 1] })),
+    ] {
+        s.editor.execute(id, &params)?;
+    }
+    let p = s.at(2.0, 1.5)?;
+    // Both clicks may also come within one frame, as from a program that drives the mouse.
+    for in_one_frame in [false, true] {
+        s.time += 1.0;
+        let press = |pressed| Event::PointerButton {
+            pos: p,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let clicks = vec![press(true), press(false), press(true), press(false)];
+        s.frame(vec![Event::PointerMoved(p)])?;
+        if in_one_frame {
+            s.frame(clicks)?;
+        } else {
+            for click in clicks {
+                s.frame(vec![click])?;
+            }
+        }
+        assert_eq!(s.editor.cell(), "via", "in one frame: {in_one_frame}");
+        s.editor
+            .execute("layout.cell.open", &json!({ "name": "top" }))?;
+        s.frame(vec![])?;
+    }
+    Ok(())
+}

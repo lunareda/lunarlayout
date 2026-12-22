@@ -20,6 +20,9 @@ impl LayoutViewState {
     /// Switch `tool` on, or off when it is on; the others go off.
     pub fn toggle_tool(&mut self, tool: Tool) {
         let on = !self.tool_on(tool);
+        if on {
+            self.edit.drop_work();
+        }
         self.ruler.active = on && tool == Tool::Ruler;
         if !self.ruler.active {
             self.ruler.draft_start = None;
@@ -31,6 +34,21 @@ impl LayoutViewState {
         self.analysis.section.active = on && tool == Tool::Section;
         if !self.analysis.section.active {
             self.analysis.section.draft_start = None;
+        }
+    }
+
+    pub(crate) fn any_view_tool(&self) -> bool {
+        [Tool::Ruler, Tool::Net, Tool::Section]
+            .into_iter()
+            .any(|tool| self.tool_on(tool))
+    }
+
+    /// Switch the ruler, net and section tools off.
+    pub(crate) fn leave_view_tools(&mut self) {
+        for tool in [Tool::Ruler, Tool::Net, Tool::Section] {
+            if self.tool_on(tool) {
+                self.toggle_tool(tool);
+            }
         }
     }
 

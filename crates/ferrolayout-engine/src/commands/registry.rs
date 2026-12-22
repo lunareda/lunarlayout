@@ -144,6 +144,18 @@ pub fn catalog() -> Vec<CommandMeta> {
             ),
         ),
         meta(
+            "layout.layer.add",
+            "Add Layer",
+            true,
+            object(
+                &["layer"],
+                json!({
+                    "layer": { "type": "string", "description": "Its numbers, as in \"68/20\"" },
+                    "name": { "type": "string", "description": "Not saved in a GDSII file, which holds only numbers" }
+                }),
+            ),
+        ),
+        meta(
             "layout.shape.add",
             "Add Shape",
             true,
@@ -175,6 +187,26 @@ pub fn catalog() -> Vec<CommandMeta> {
                     "dx": { "type": "number", "description": "From one column to the next" },
                     "dy": { "type": "number", "description": "From one row to the next" },
                     "select": select()
+                }),
+            ),
+        ),
+        meta(
+            "layout.instance.set",
+            "Change Placement",
+            true,
+            object(
+                &["id"],
+                json!({
+                    "id": { "type": "integer" },
+                    "of": { "type": "string", "description": "Another cell in its place" },
+                    "at": point(),
+                    "angle": number(),
+                    "mirror": flag(),
+                    "scale": number(),
+                    "cols": { "type": "integer" },
+                    "rows": { "type": "integer" },
+                    "col_step": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "[x, y] from one column to the next" },
+                    "row_step": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "[x, y] from one row to the next" }
                 }),
             ),
         ),

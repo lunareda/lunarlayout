@@ -3,12 +3,12 @@
 //! `render` operations for the standalone FerroLayout binary.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use ferrolayout::mag::MAX_MAG_BYTES;
 use ferrolayout::{
-    DisplayOptions, Hierarchy, LayerStyle, Layout, MAX_GDS_BYTES, MarkerShape, RenderOptions,
-    build_display, load_mag, parse_gds, parse_lyp, parse_lyrdb, parse_mag, render_png, render_svg,
+    DisplayOptions, LayerStyle, Layout, MAX_GDS_BYTES, MarkerShape, RenderOptions, build_display,
+    load_mag, parse_gds, parse_lyp, parse_lyrdb, parse_mag, render_png, render_svg,
 };
 use ferrolayout_engine::Editor;
 use serde::Serialize;
@@ -37,17 +37,6 @@ pub enum AppError {
     Usage(String),
 }
 
-/// A loaded layout together with its precomputed hierarchy, optional layer styles, and markers.
-#[derive(Debug, Clone)]
-pub struct LoadedLayout {
-    pub path: PathBuf,
-    pub layout: Layout,
-    pub hierarchy: Hierarchy,
-    pub top: String,
-    pub styles: Vec<LayerStyle>,
-    pub markers: Vec<MarkerShape>,
-}
-
 /// Read a file into memory with a hard upper size cap.
 pub fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>, AppError> {
     let meta = fs::metadata(path).map_err(|source| AppError::Io {
@@ -67,34 +56,17 @@ pub fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>, AppError> {
 }
 
 /// Load a `.gds`, `.gds.gz`, or `.mag` layout from disk.
-pub fn load_layout_file(path: &Path) -> Result<LoadedLayout, AppError> {
+pub fn load_layout_file(path: &Path) -> Result<Layout, AppError> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
-    let layout = if ext == "mag" {
-        load_mag_file(path)?
-    } else {
-        let bytes = read_bounded(path, MAX_GDS_BYTES as u64)?;
-        parse_gds(&bytes)?
-    };
-    let hierarchy = Hierarchy::new(&layout);
-    let top = layout
-        .top_cells()
-        .first()
-        .copied()
-        .or_else(|| layout.cells.first().map(|c| c.name.as_str()))
-        .unwrap_or("")
-        .to_owned();
-    Ok(LoadedLayout {
-        path: path.to_path_buf(),
-        layout,
-        hierarchy,
-        top,
-        styles: Vec::new(),
-        markers: Vec::new(),
-    })
+    if ext == "mag" {
+        return load_mag_file(path);
+    }
+    let bytes = read_bounded(path, MAX_GDS_BYTES as u64)?;
+    Ok(parse_gds(&bytes)?)
 }
 
 /// Load a Magic cell and the cells it uses from the same folder (or the folders its `use` lines
@@ -166,7 +138,7 @@ pub fn exec_file(
     output: Option<&Path>,
 ) -> Result<serde_json::Value, AppError> {
     let layout = match input {
-        Some(path) => load_layout_file(path)?.layout,
+        Some(path) => load_layout_file(path)?,
         None => Layout::new("LIB", 0.001)?,
     };
     let bytes = read_bounded(commands, MAX_TEXT_BYTES)?;
@@ -194,34 +166,22 @@ pub struct InspectSummary {
 
 /// Inspect a layout file and return a JSON-serializable summary.
 pub fn inspect_file(path: &Path, cell_override: Option<&str>) -> Result<InspectSummary, AppError> {
-    let loaded = load_layout_file(path)?;
-    let cell = cell_override.unwrap_or(&loaded.top);
-    let idx = loaded.layout.cell_position(cell);
-    if idx.is_none() && cell_override.is_some() {
-        return Err(AppError::Usage(format!(
-            "no cell named `{cell}` in the layout"
-        )));
-    }
-    let dbu = loaded.layout.dbu_um;
+    let editor = Editor::new(load_layout_file(path)?, cell_override)?;
+    let (layout, hierarchy) = (editor.layout(), editor.hierarchy());
+    let idx = layout.cell_position(editor.cell());
+    let dbu = layout.dbu_um;
     let bbox_um = idx
-        .and_then(|i| loaded.hierarchy.bbox(i))
+        .and_then(|i| hierarchy.bbox(i))
         .map(|b| [b.x0 * dbu, b.y0 * dbu, b.x1 * dbu, b.y1 * dbu]);
-    let total_flat_shapes = idx.map_or(0, |i| loaded.hierarchy.total_flat_shapes(i));
-    let top_cells = loaded
-        .layout
-        .top_cells()
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
     Ok(InspectSummary {
-        name: loaded.layout.name,
+        name: layout.name.clone(),
         dbu_um: dbu,
-        cell_count: loaded.layout.cells.len(),
-        layer_count: loaded.layout.layers.len(),
-        top_cells,
-        selected_cell: cell.to_owned(),
+        cell_count: layout.cells.len(),
+        layer_count: layout.layers.len(),
+        top_cells: layout.top_cells().into_iter().map(str::to_owned).collect(),
+        selected_cell: editor.cell().to_owned(),
         bbox_um,
-        total_flat_shapes,
+        total_flat_shapes: idx.map_or(0, |i| hierarchy.total_flat_shapes(i)),
     })
 }
 
@@ -234,16 +194,16 @@ pub fn render_file(
     width: u32,
     height: u32,
 ) -> Result<(), AppError> {
-    let loaded = load_layout_file(input)?;
+    let editor = Editor::new(load_layout_file(input)?, cell_override)?;
+    let layout = editor.layout();
     let styles = match lyp_path {
         Some(p) => load_lyp_file(p)?,
         None => Vec::new(),
     };
-    let cell = cell_override.unwrap_or(&loaded.top);
     let list = build_display(
-        &loaded.layout,
-        &loaded.hierarchy,
-        cell,
+        layout,
+        editor.hierarchy(),
+        editor.cell(),
         &DisplayOptions::default(),
     )?;
     let opts = RenderOptions {
@@ -259,13 +219,13 @@ pub fn render_file(
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
     if ext == "png" {
-        let png = render_png(&loaded.layout, &list, &opts)?;
+        let png = render_png(layout, &list, &opts)?;
         fs::write(output, png).map_err(|source| AppError::Io {
             path: output.display().to_string(),
             source,
         })?;
     } else {
-        let svg = render_svg(&loaded.layout, &list, &opts)?;
+        let svg = render_svg(layout, &list, &opts)?;
         fs::write(output, svg).map_err(|source| AppError::Io {
             path: output.display().to_string(),
             source,

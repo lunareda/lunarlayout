@@ -1,6 +1,6 @@
 [package]
 name = "ferrolayout-app"
-description = "FerroLayout, a standalone IC layout viewer with headless editing and SVG/PNG rendering"
+description = "FerroLayout, a standalone IC layout viewer and editor with headless editing and SVG/PNG rendering"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

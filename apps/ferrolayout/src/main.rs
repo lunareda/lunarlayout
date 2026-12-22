@@ -11,7 +11,9 @@
 
 mod app;
 mod brand;
+mod document;
 mod io;
+mod recovery;
 mod save;
 
 use std::path::PathBuf;
@@ -19,6 +21,7 @@ use std::process::ExitCode;
 
 use crate::app::FerroLayoutApp;
 use crate::io::{AppError, exec_file, inspect_file, render_file};
+use crate::recovery::Recovery;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -191,7 +194,11 @@ fn run_gui(args: &[String]) -> Result<(), AppError> {
     eframe::run_native(
         "FerroLayout",
         options,
-        Box::new(move |_cc| Ok(Box::new(FerroLayoutApp::new(layout, lyp, lyrdb)))),
+        Box::new(move |_cc| {
+            let kept = eframe::storage_dir("ferrolayout").map(|d| d.join("recovery"));
+            let recovery = Recovery::new(kept);
+            Ok(Box::new(FerroLayoutApp::new(layout, lyp, lyrdb, recovery)))
+        }),
     )
     .map_err(|e| AppError::Usage(e.to_string()))
 }

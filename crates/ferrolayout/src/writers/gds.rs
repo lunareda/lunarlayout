@@ -29,6 +29,39 @@ pub struct WriteOptions {
     pub time: Option<[i16; 6]>,
 }
 
+impl WriteOptions {
+    /// Written `seconds` after the start of 1970, in UTC.
+    #[must_use]
+    pub fn at(seconds: u64) -> Self {
+        let (mut days, rest) = (seconds / 86_400, seconds % 86_400);
+        let leap = |y: u64| y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+        let mut year = 1970;
+        while year < 10_000 && days >= 365 + u64::from(leap(year)) {
+            days -= 365 + u64::from(leap(year));
+            year += 1;
+        }
+        let february = 28 + u64::from(leap(year));
+        let mut month = 1;
+        for length in [31, february, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] {
+            if days < length {
+                break;
+            }
+            days -= length;
+            month += 1;
+        }
+        let parts = [
+            year,
+            month,
+            days + 1,
+            rest / 3600,
+            rest / 60 % 60,
+            rest % 60,
+        ];
+        let time = parts.map(|part| i16::try_from(part).unwrap_or(i16::MAX));
+        Self { time: Some(time) }
+    }
+}
+
 /// The whole layout as a GDSII stream.
 ///
 /// # Errors

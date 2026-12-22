@@ -14,6 +14,26 @@ impl<'a> LayoutView<'a> {
             styles: &[],
             markers: &[],
             style: LayoutViewStyle::default(),
+            source: None,
+            editor: None,
+        }
+    }
+
+    /// The open cell of `editor`, to look at only. Going over to [`Self::editing`] and back keeps
+    /// the view as it is.
+    pub fn viewing(editor: &'a Editor) -> Self {
+        Self {
+            source: Some(editor),
+            ..Self::new(editor.layout(), editor.hierarchy(), editor.cell())
+        }
+    }
+
+    /// The open cell of `editor`, with the tools to change it. The host runs the commands of the
+    /// response on the same editor.
+    pub fn editing(editor: &'a Editor) -> Self {
+        Self {
+            editor: Some(editor),
+            ..Self::viewing(editor)
         }
     }
 
@@ -49,25 +69,39 @@ impl<'a> LayoutView<'a> {
     ) -> LayoutViewResponse {
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         sink.register_rect("layout.view", rect);
-        let identity = Identity::of(self.layout, self.cell);
-        if state.identity.as_ref() != Some(&identity) {
-            state.start_over();
-            state.identity = Some(identity);
-            state.fit_pending = true;
+        let identity = Identity::of(&self);
+        match state.identity.take() {
+            Some(old) if old == identity => {}
+            Some(old) if old.document == identity.document => {
+                state.change_cell(&old.cell, &identity.cell);
+            }
+            _ => {
+                state.start_over();
+                state.fit_pending = true;
+            }
         }
+        state.identity = Some(identity);
+        self.begin_edit(state);
         // What the layers are depends on the layout and on the names in its layer properties.
-        let tech_key = (
+        let styles_key = (
             std::ptr::from_ref(self.styles).cast::<()>() as usize,
             self.styles.len(),
         );
-        if state.tech.is_none() || state.tech_key != Some(tech_key) {
+        let tech_key = Some((styles_key, self.layout.layers.len()));
+        if state.tech.is_none() || state.tech_key != tech_key {
             let tech = TechMap::new(self.layout, self.styles);
-            if !state.mode_chosen {
-                state.mode = default_mode(&tech);
+            // A layer added by drawing on it leaves the mode and the hidden layers alone.
+            let only_layers = state.tech.is_some()
+                && self.source.is_some()
+                && state.tech_key.map(|k| k.0) == Some(styles_key);
+            if !only_layers {
+                if !state.mode_chosen {
+                    state.mode = default_mode(&tech);
+                }
+                state.mode_applied = None;
             }
             state.tech = Some(tech);
-            state.tech_key = Some(tech_key);
-            state.mode_applied = None;
+            state.tech_key = tech_key;
         }
         if state.mode_applied != Some(state.mode)
             && let Some(tech) = &state.tech
@@ -81,6 +115,8 @@ impl<'a> LayoutView<'a> {
             .and_then(|i| self.hierarchy.bbox(i));
         if let Some(whole) = whole {
             state.follow_fit(whole, rect);
+        } else if self.source.is_some() {
+            state.follow_fit(empty_cell(self.layout.dbu_um), rect);
         }
         if let Some([x0, y0, x1, y1]) = state.pending_um.take() {
             let to_dbu = 1.0 / self.layout.dbu_um.max(f64::MIN_POSITIVE);
@@ -168,6 +204,7 @@ impl<'a> LayoutView<'a> {
             ));
         }
         let info = self.paint_analysis(&painter, rect, state, response.hover_pos());
+        let info = self.paint_edit(&painter, rect, state).or(info);
         if state.show_markers {
             self.paint_markers(&painter, rect, state);
         }
@@ -221,6 +258,7 @@ impl<'a> LayoutView<'a> {
             truncated,
             error,
             info,
+            commands: state.edit.take_commands(),
         }
     }
 
@@ -229,9 +267,11 @@ impl<'a> LayoutView<'a> {
         let view = state.visible(rect);
         let with_conductors = state.analysis.needs_conductors();
         let with_devices = state.analysis.show_gates;
+        let edits = self.source.map_or(0, Editor::edits);
         let fresh = state.cache.as_ref().is_some_and(|c| {
             let ratio = state.scale / c.scale;
-            c.hidden == state.hidden
+            c.edits == edits
+                && c.hidden == state.hidden
                 && c.max_depth == state.max_depth
                 && c.mode == state.mode
                 && c.with_conductors == with_conductors
@@ -292,6 +332,7 @@ impl<'a> LayoutView<'a> {
         let truncated = list.truncated;
         let index = SpatialIndex::for_display(&list);
         state.cache = Some(Cache {
+            edits,
             region,
             scale: state.scale,
             hidden: state.hidden.clone(),
@@ -306,5 +347,16 @@ impl<'a> LayoutView<'a> {
             truncated,
         });
         Ok(())
+    }
+}
+
+/// What to show of a cell that has nothing in it yet: 10 um beside the origin.
+fn empty_cell(dbu_um: f64) -> BBox {
+    let um = 1.0 / dbu_um.max(1e-9);
+    BBox {
+        x0: -um,
+        y0: -um,
+        x1: 10.0 * um,
+        y1: 10.0 * um,
     }
 }

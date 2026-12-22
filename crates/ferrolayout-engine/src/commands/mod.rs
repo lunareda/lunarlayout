@@ -12,7 +12,9 @@ use serde_json::{Value, json};
 use crate::params::invalid;
 use crate::{EditError, Work};
 
+pub use items::{layer_key, shape_params};
 pub use registry::catalog;
+pub(crate) use select::{item_box, items_at};
 
 /// Most steps in one batch.
 const MAX_BATCH: usize = 10_000;
@@ -40,9 +42,11 @@ pub(crate) fn apply(work: &mut Work, id: &str, params: &Value) -> Result<Value, 
         "layout.cell.open" => cells::open(work, params),
         "layout.cell.rename" => cells::rename(work, params),
         "layout.cell.delete" => cells::delete(work, params),
+        "layout.layer.add" => items::add_layer(work, params),
         "layout.shape.add" => items::add_shape(work, params),
         "layout.shape.set" => items::set_shape(work, params),
         "layout.instance.add" => items::add_instance(work, params),
+        "layout.instance.set" => items::set_instance(work, params),
         "layout.items" => items::list(work, params),
         "layout.select.set" => select::set(work, params),
         "layout.select.at" => select::at(work, params),

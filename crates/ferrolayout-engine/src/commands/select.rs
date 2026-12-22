@@ -3,7 +3,9 @@
 
 use std::collections::BTreeSet;
 
-use ferrolayout::{BBox, Cell, CellRef, Hierarchy, ItemId, Layout, Point, hier, shape_covers};
+use ferrolayout::{
+    BBox, Cell, CellRef, Hierarchy, ItemId, LayerId, Layout, Point, hier, shape_covers,
+};
 use serde_json::{Value, json};
 
 use crate::params::{Params, invalid};
@@ -26,7 +28,7 @@ fn ref_box(layout: &Layout, hierarchy: &Hierarchy, r: &CellRef) -> BBox {
 }
 
 /// The box around one item of `cell`.
-pub(super) fn item_box(
+pub(crate) fn item_box(
     layout: &Layout,
     hierarchy: &Hierarchy,
     cell: &Cell,
@@ -102,32 +104,46 @@ pub(super) fn at(work: &mut Work, params: &Value) -> Result<Value, EditError> {
     let at = p.point("at")?.ok_or_else(|| invalid("`at` is missing"))?;
     let point = (f64::from(at.x), f64::from(at.y));
     let tol = p.number("tolerance")?.unwrap_or(0.0).max(0.0) / layout.dbu_um;
+    let hidden = hidden_layers(&p, &layout)?;
+    work.measure();
+    let cell = work.state.current()?;
+    let found = items_at(&layout, &work.hierarchy, cell, point, tol, |l| {
+        hidden.contains(&l)
+    });
+    let best = found.first().copied();
+    combine(work, &p, best.into_iter().collect())
+}
+
+/// The items under a point, smallest first; of equal ones the last drawn, which is on top.
+pub(crate) fn items_at(
+    layout: &Layout,
+    hierarchy: &Hierarchy,
+    cell: &Cell,
+    point: (f64, f64),
+    tol: f64,
+    hidden: impl Fn(LayerId) -> bool,
+) -> Vec<ItemId> {
     let reach = BBox {
         x0: point.0 - tol,
         y0: point.1 - tol,
         x1: point.0 + tol,
         y1: point.1 + tol,
     };
-    let hidden = hidden_layers(&p, &layout)?;
-    work.measure();
-    let cell = work.state.current()?;
-    let shapes = cell
-        .shapes
-        .iter()
-        .filter(|s| !hidden.contains(&s.layer) && shape_covers(s, point, tol))
-        .filter_map(|s| Some((hier::shape_bbox(s)?, s.id)));
+    let shapes = cell.shapes.iter().filter_map(|s| {
+        let b = hier::shape_bbox(s).filter(|b| b.touches(&reach))?;
+        (!hidden(s.layer) && shape_covers(s, point, tol)).then_some((b, s.id))
+    });
     let refs = cell
         .refs
         .iter()
-        .map(|r| (ref_box(&layout, &work.hierarchy, r), r.id))
+        .map(|r| (ref_box(layout, hierarchy, r), r.id))
         .filter(|(b, _)| b.touches(&reach));
-    let area = |b: &BBox| b.width() * b.height();
-    // Of equal ones the last drawn, which is on top.
-    let best = shapes
+    let mut found: Vec<(f64, ItemId)> = shapes
         .chain(refs)
-        .min_by(|(a, i), (b, j)| area(a).total_cmp(&area(b)).then(j.cmp(i)))
-        .map(|(_, id)| id);
-    combine(work, &p, best.into_iter().collect())
+        .map(|(b, id)| (b.width() * b.height(), id))
+        .collect();
+    found.sort_by(|(a, i), (b, j)| a.total_cmp(b).then(j.cmp(i)));
+    found.into_iter().map(|(_, id)| id).collect()
 }
 
 /// Select what lies inside a box, or with `touching` whatever the box meets.
@@ -158,10 +174,7 @@ pub(super) fn in_box(work: &mut Work, params: &Value) -> Result<Value, EditError
 }
 
 /// What the user cannot see must not be picked.
-fn hidden_layers(
-    p: &Params<'_>,
-    layout: &Layout,
-) -> Result<BTreeSet<ferrolayout::LayerId>, EditError> {
+fn hidden_layers(p: &Params<'_>, layout: &Layout) -> Result<BTreeSet<LayerId>, EditError> {
     let Some(list) = p.get("hidden") else {
         return Ok(BTreeSet::new());
     };

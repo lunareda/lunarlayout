@@ -59,6 +59,7 @@ pub use model::{
     ShapeKind, Transform,
 };
 pub use net::{NetTrace, conductor_at, trace_net};
+pub use path::path_outline;
 pub use query::{HitResult, SpatialIndex, hit_test_display, shape_covers, snap_display};
 pub use render::{LayerLook, RenderOptions, layer_looks, render_png, render_svg};
 pub use section::{SectionBar, cross_section};

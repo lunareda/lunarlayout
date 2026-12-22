@@ -7,19 +7,24 @@
 //! triangles once and kept until the view leaves that part or the zoom changes a lot.
 
 mod analysis;
+mod edit;
 mod input;
 mod paint;
 mod show;
 
 pub use analysis::{AnalysisState, SectionState};
+pub use edit::{
+    Angles, EditState, EditTool, LayoutCommand, Placing, cell_tools, edit_tools, item_panel,
+};
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use egui::{Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2};
 use ferrolayout::{
     BBox, DisplayList, DisplayOptions, Hierarchy, HitResult, LayerId, LayerRole, LayerStyle,
     Layout, MarkerShape, SpatialIndex, TechMap, build_display,
 };
+use ferrolayout_engine::Editor;
 
 use crate::chrome::{ControlSink, LayoutViewStyle, NoopControlSink};
 use crate::hierarchy::HierarchyPanelState;
@@ -45,28 +50,45 @@ const MIN_BOX_ZOOM_PX: f32 = 12.0;
 
 /// Which layout a view was made for. A new layout, or a reloaded one, starts a new view.
 #[derive(Debug, Clone, PartialEq)]
+enum Document {
+    /// An open editor, whatever is changed in it.
+    Edited(u64),
+    Read {
+        address: usize,
+        name: String,
+        cells: usize,
+        layers: usize,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
 struct Identity {
-    address: usize,
-    name: String,
-    cells: usize,
-    layers: usize,
+    document: Document,
     cell: String,
 }
 
 impl Identity {
-    fn of(layout: &Layout, cell: &str) -> Self {
+    fn of(view: &LayoutView<'_>) -> Self {
+        let layout = view.layout;
         Self {
-            address: std::ptr::from_ref(layout) as usize,
-            name: layout.name.clone(),
-            cells: layout.cells.len(),
-            layers: layout.layers.len(),
-            cell: cell.to_owned(),
+            document: view.source.map_or_else(
+                || Document::Read {
+                    address: std::ptr::from_ref(layout) as usize,
+                    name: layout.name.clone(),
+                    cells: layout.cells.len(),
+                    layers: layout.layers.len(),
+                },
+                |e| Document::Edited(e.id()),
+            ),
+            cell: view.cell.to_owned(),
         }
     }
 }
 
 #[derive(Debug, Clone)]
 struct Cache {
+    /// The state of the layout it was made from, as [`Editor::edits`] counts them.
+    edits: u64,
     /// The part of the cell listed, in database units.
     region: BBox,
     /// Pixels per database unit it was listed for.
@@ -116,7 +138,8 @@ pub struct LayoutViewState {
     mode_applied: Option<DisplayMode>,
     /// What each layer is, worked out when a layout or its layer properties change.
     pub(crate) tech: Option<TechMap>,
-    tech_key: Option<(usize, usize)>,
+    /// The layer properties and the number of layers [`Self::tech`] was worked out from.
+    tech_key: Option<((usize, usize), usize)>,
     /// A layer shown at full strength with its neighbours in the stack, the rest faded.
     pub focus: Option<LayerId>,
     /// A layer focused while the pointer is over it in the layer list; set each frame.
@@ -150,6 +173,10 @@ pub struct LayoutViewState {
     pending_um: Option<[f64; 4]>,
     /// The place last shown, outlined, in database units.
     highlight: Option<[f64; 4]>,
+    /// The middle and scale other cells of this layout were left at.
+    places: HashMap<String, ((f64, f64), f64)>,
+    /// Editing tools, for a view of an [`Editor`].
+    pub edit: EditState,
 }
 
 impl LayoutViewState {
@@ -226,11 +253,16 @@ impl LayoutViewState {
             || self.highlight.is_some()
             || self.focus.is_some()
             || self.analysis.has_work()
+            || self.edit.has_escape_work()
     }
 
     /// What one press of Esc does: end the ruler tool and any drag, drop the selection and the
-    /// outlined place. Placed rulers stay until cleared.
+    /// outlined place. Placed rulers stay until cleared. While editing, first what is being drawn
+    /// ends, then the drawing tool, then the selection.
     pub fn cancel_interaction(&mut self) {
+        if self.edit.step_back() {
+            return;
+        }
         self.highlight = None;
         self.box_zoom_start = None;
         self.selected = None;
@@ -250,6 +282,7 @@ impl LayoutViewState {
         let stipples = std::mem::take(&mut self.stipples);
         let (mode, mode_chosen) = (self.mode, self.mode_chosen);
         let show_gates = self.analysis.show_gates;
+        let edit = self.edit.for_another_layout();
         *self = Self {
             show_markers,
             show_grid,
@@ -262,6 +295,7 @@ impl LayoutViewState {
                 show_gates,
                 ..AnalysisState::default()
             },
+            edit,
             ..Self::default()
         };
     }
@@ -272,6 +306,31 @@ impl LayoutViewState {
         let pending = self.pending_um.take();
         self.reset();
         self.pending_um = pending;
+    }
+
+    /// Show another cell of the same layout, where it was left or as a whole. Hidden layers, the
+    /// mode and the tools stay.
+    fn change_cell(&mut self, from: &str, to: &str) {
+        self.places
+            .insert(from.to_owned(), (self.center, self.scale));
+        match self.places.get(to) {
+            Some(&(center, scale)) if scale > 0.0 => {
+                (self.center, self.scale) = (center, scale);
+                self.fit_pending = false;
+            }
+            _ => self.fit_pending = true,
+        }
+        self.fitted = None;
+        self.cache = None;
+        self.selected = None;
+        self.highlight = None;
+        self.active_marker = None;
+        self.box_zoom_start = None;
+        self.snap_preview = None;
+        self.ruler.clear();
+        self.ruler.draft_start = None;
+        self.analysis.cancel();
+        self.edit.drop_work();
     }
 
     /// Show the `whole` cell when that was asked for, and again when the size of the view changes
@@ -363,6 +422,8 @@ pub struct LayoutViewResponse {
     /// What the pointer is over or what a tool waits for: a gate's size, a traced net, a layer
     /// in the cross-section. For the host's status bar.
     pub info: Option<String>,
+    /// Edits the user made, in order, for [`Editor::execute`]. Empty for a view that only shows.
+    pub commands: Vec<LayoutCommand>,
 }
 
 /// A cell of a layout to draw.
@@ -374,6 +435,9 @@ pub struct LayoutView<'a> {
     styles: &'a [LayerStyle],
     markers: &'a [MarkerShape],
     style: LayoutViewStyle,
+    /// Where the layout is from, when that is an editor: it says when the layout has changed.
+    source: Option<&'a Editor>,
+    editor: Option<&'a Editor>,
 }
 
 /// How far the view moves for one press of an arrow key, as a share of its size.
@@ -447,6 +511,15 @@ mod tests {
         assert!(state.scale <= 0.0, "the old zoom is forgotten");
         assert!(!state.show_markers, "the marker switch is the user's");
         state.set_mode(DisplayMode::Routing);
+        // Going to a cell and back keeps the place and the hidden layers.
+        state.hidden.insert(LayerId(1));
+        (state.center, state.scale) = ((5.0, 6.0), 2.0);
+        state.change_cell("top", "leaf");
+        assert!(state.fit_pending);
+        state.scale = 9.0;
+        state.change_cell("leaf", "top");
+        assert_eq!((state.center, state.scale), ((5.0, 6.0), 2.0));
+        assert!(!state.fit_pending && state.hidden.contains(&LayerId(1)));
         state.start_over();
         assert_eq!(
             state.mode,

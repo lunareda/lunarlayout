@@ -20,8 +20,10 @@ impl LayoutView<'_> {
         // During a pinch egui still reports the first finger as a primary drag; the pinch below
         // pans the view itself, so that drag must not pan it again.
         let pinching = ui.input(|i| i.multi_touch().is_some());
+        // While editing, the main button belongs to the editing tool, unless it pans.
+        let editing = self.follow_edit(ui, response, rect, state, pinching);
         let box_zoom_drag = response.dragged_by(PointerButton::Secondary)
-            || (shift && response.dragged_by(PointerButton::Primary));
+            || (shift && !editing && response.dragged_by(PointerButton::Primary));
 
         if box_zoom_drag {
             if state.box_zoom_start.is_none() {
@@ -47,7 +49,7 @@ impl LayoutView<'_> {
                 );
             }
         } else if !pinching
-            && (response.dragged_by(PointerButton::Primary)
+            && ((response.dragged_by(PointerButton::Primary) && !editing)
                 || response.dragged_by(PointerButton::Middle))
         {
             let d = response.drag_delta();
@@ -72,6 +74,7 @@ impl LayoutView<'_> {
         }
 
         if response.clicked_by(PointerButton::Primary)
+            && !editing
             && !shift
             && !pinching
             && state.scale > 0.0
@@ -108,6 +111,7 @@ impl LayoutView<'_> {
         }
 
         if response.double_clicked()
+            && !editing
             && !state.ruler.active
             && !state.analysis.net_tool
             && !state.analysis.section.active
@@ -157,6 +161,7 @@ impl LayoutView<'_> {
         {
             state.cancel_interaction();
         }
+        let nudged = self.follow_edit_keys(ui, state);
         ui.input(|i| {
             // Shortcuts with Cmd, Ctrl or Alt belong to the host application.
             if i.modifiers.command || i.modifiers.ctrl || i.modifiers.alt {
@@ -190,18 +195,6 @@ impl LayoutView<'_> {
             if i.key_pressed(Key::Minus) {
                 state.zoom_by(0.8);
             }
-            if i.key_pressed(Key::ArrowLeft) {
-                state.pan_by(rect.size(), Vec2::new(-PAN_STEP, 0.0));
-            }
-            if i.key_pressed(Key::ArrowRight) {
-                state.pan_by(rect.size(), Vec2::new(PAN_STEP, 0.0));
-            }
-            if i.key_pressed(Key::ArrowUp) {
-                state.pan_by(rect.size(), Vec2::new(0.0, PAN_STEP));
-            }
-            if i.key_pressed(Key::ArrowDown) {
-                state.pan_by(rect.size(), Vec2::new(0.0, -PAN_STEP));
-            }
             if i.key_pressed(Key::Num0) {
                 state.max_depth = Some(0);
             }
@@ -213,6 +206,21 @@ impl LayoutView<'_> {
             }
             if i.key_pressed(Key::F2) {
                 state.max_depth = None;
+            }
+            if nudged {
+                return;
+            }
+            if i.key_pressed(Key::ArrowLeft) {
+                state.pan_by(rect.size(), Vec2::new(-PAN_STEP, 0.0));
+            }
+            if i.key_pressed(Key::ArrowRight) {
+                state.pan_by(rect.size(), Vec2::new(PAN_STEP, 0.0));
+            }
+            if i.key_pressed(Key::ArrowUp) {
+                state.pan_by(rect.size(), Vec2::new(0.0, PAN_STEP));
+            }
+            if i.key_pressed(Key::ArrowDown) {
+                state.pan_by(rect.size(), Vec2::new(0.0, -PAN_STEP));
             }
         });
     }
