@@ -375,24 +375,13 @@ mod tests {
             gds: Some((68, 20)),
             name: "68/20".to_owned(),
         });
-        layout.add_cell(Cell {
-            name: "child".to_owned(),
-            shapes: vec![Shape {
-                layer,
-                kind: ShapeKind::Rect(Point { x: 0, y: 0 }, Point { x: 10, y: 10 }),
-            }],
-            refs: Vec::new(),
-        });
-        layout.add_cell(Cell {
-            name: "top".to_owned(),
-            shapes: Vec::new(),
-            refs: vec![CellRef {
-                cell: "child".to_owned(),
-                name: None,
-                transform: Transform::default(),
-                array: ArraySpec::single(),
-            }],
-        });
+        let mut child = Cell::new("child");
+        let square = ShapeKind::Rect(Point { x: 0, y: 0 }, Point { x: 10, y: 10 });
+        child.add_shape(layer, square, None);
+        layout.add_cell(child);
+        let mut top = Cell::new("top");
+        top.place("child", Transform::default(), ArraySpec::single());
+        layout.add_cell(top);
         let hier = Hierarchy::new(&layout);
         let depth0 = build_display(
             &layout,
@@ -432,41 +421,27 @@ mod tests {
             gds: Some((8, 0)),
             name: "8/0".to_owned(),
         });
-        let rect = |x1, y1| Shape {
-            layer,
-            kind: ShapeKind::Rect(Point { x: 0, y: 0 }, Point { x: x1, y: y1 }),
-        };
-        let place = |cell: &str, x, array| CellRef {
-            cell: cell.to_owned(),
-            name: None,
-            transform: Transform::shift(x, 0.0),
-            array,
-        };
-        layout.add_cell(Cell {
-            name: "bit".to_owned(),
-            shapes: vec![rect(10, 10)],
-            refs: Vec::new(),
-        });
-        layout.add_cell(Cell {
-            name: "periphery".to_owned(),
-            shapes: vec![rect(1000, 1000)],
-            refs: Vec::new(),
-        });
+        for (name, size) in [("bit", 10), ("periphery", 1000)] {
+            let mut cell = Cell::new(name);
+            let square = ShapeKind::Rect(Point { x: 0, y: 0 }, Point { x: size, y: size });
+            cell.add_shape(layer, square, None);
+            layout.add_cell(cell);
+        }
         let bits = ArraySpec {
             cols: 100,
             rows: 1,
             col_step: (20.0, 0.0),
             ..ArraySpec::single()
         };
-        layout.add_cell(Cell {
-            name: "top".to_owned(),
-            shapes: Vec::new(),
-            // The periphery is placed first, so a depth-first walk reached it last.
-            refs: vec![
-                place("periphery", -2000.0, ArraySpec::single()),
-                place("bit", 0.0, bits),
-            ],
-        });
+        // The periphery is placed first, so a depth-first walk reached it last.
+        let mut top = Cell::new("top");
+        top.place(
+            "periphery",
+            Transform::shift(-2000.0, 0.0),
+            ArraySpec::single(),
+        );
+        top.place("bit", Transform::default(), bits);
+        layout.add_cell(top);
         let hier = Hierarchy::new(&layout);
         let options = DisplayOptions {
             max_items: 40,

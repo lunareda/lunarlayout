@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::LayoutError;
 use crate::model::{
-    ArraySpec, Cell, CellRef, Layer, LayerId, Layout, Point, Shape, ShapeKind, Transform,
+    ArraySpec, Cell, CellRef, ItemId, Layer, LayerId, Layout, Point, ShapeKind, Transform,
 };
 
 /// Largest single `.mag` file (256 MiB) and most cells loaded for one layout.
@@ -303,7 +303,7 @@ fn convert(
             y: mul(p.y)?,
         })
     };
-    let mut shapes = Vec::with_capacity(cell.shapes.len());
+    let mut out = Cell::new(name.clone());
     for (layer, kind) in cell.shapes {
         let id = *ids.entry(layer).or_insert_with_key(|n| {
             layout.intern_layer(Layer {
@@ -322,9 +322,8 @@ fn convert(
             },
             path @ ShapeKind::Path { .. } => path, // `.mag` has no paths
         };
-        shapes.push(Shape { layer: id, kind });
+        out.add_shape(id, kind, None);
     }
-    let mut refs = Vec::with_capacity(cell.uses.len());
     for u in cell.uses {
         let [a, b, c, d, e, f] = u.transform;
         let transform = Transform {
@@ -348,12 +347,14 @@ fn convert(
                 }
             }
         };
-        refs.push(CellRef {
+        out.add_ref(CellRef {
+            id: ItemId(0), // the cell gives it one
             cell: u.cell,
             name: (!u.id.is_empty()).then_some(u.id),
             transform,
             array,
+            extras: None,
         });
     }
-    Ok(Cell { name, shapes, refs })
+    Ok(out)
 }

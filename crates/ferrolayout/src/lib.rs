@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Read-only layout files: what a chip layout contains, where, and how to draw it.
+//! Chip layouts: reading and writing their files, what they contain and where, and how to draw it.
 //!
 //! Like the FerroWave crates did before they moved out, this crate sits at layer `L0` with no `ferroschem-*` or UI
 //! dependency, so it can move to a repository of its own. It never touches the file system:
@@ -7,7 +7,8 @@
 //!
 //! ### Module layout
 //! - [`model`]: [`Layout`], [`Cell`], [`Shape`], [`CellRef`], [`Transform`].
-//! - [`gds`]: the GDSII stream reader ([`parse_gds`]).
+//! - [`edit`]: changing a layout: adding, finding and removing cells, shapes and placements.
+//! - [`gds`]: the GDSII stream reader ([`parse_gds`]); [`write_gds`] is the writer.
 //! - [`mag`]: the Magic `.mag` reader ([`parse_mag`], [`load_mag`]).
 //! - [`lyrdb`]: KLayout marker databases ([`parse_lyrdb`]).
 //! - [`lyp`]: KLayout layer properties, for layer names and colours ([`parse_lyp`]).
@@ -32,10 +33,13 @@
 use thiserror::Error;
 
 // The folders are private; every module keeps its public path through these re-exports.
+pub mod edit;
+mod gdsii;
 pub mod model;
 mod readers;
 pub mod tech;
 mod view;
+mod writers;
 
 use readers::xml;
 pub use readers::{gds, lyp, lyrdb, mag};
@@ -45,19 +49,21 @@ pub use view::{devices, display, hier, net, path, query, render, section};
 pub use devices::{Gate, Gates, find_gates};
 pub use display::{DisplayItem, DisplayList, DisplayOptions, build_display};
 pub use gds::{MAX_GDS_BYTES, parse_gds};
+pub use gdsii::Extras;
 pub use hier::{ChildSummary, Hierarchy, LayerCount};
 pub use lyp::{LayerStyle, StipplePattern, parse_lyp};
 pub use lyrdb::{Marker, MarkerDb, MarkerShape, parse_lyrdb};
 pub use mag::{MagCell, load_mag, parse_mag};
 pub use model::{
-    ArraySpec, BBox, Cell, CellRef, Layer, LayerId, Layout, PathEnds, Point, Shape, ShapeKind,
-    Transform,
+    ArraySpec, BBox, Cell, CellRef, ItemId, Layer, LayerId, Layout, PathEnds, Point, Shape,
+    ShapeKind, Transform,
 };
 pub use net::{NetTrace, conductor_at, trace_net};
-pub use query::{HitResult, SpatialIndex, hit_test_display, snap_display};
+pub use query::{HitResult, SpatialIndex, hit_test_display, shape_covers, snap_display};
 pub use render::{LayerLook, RenderOptions, layer_looks, render_png, render_svg};
 pub use section::{SectionBar, cross_section};
 pub use tech::{Doping, LayerRole, LayerTech, TechMap};
+pub use writers::{WriteOptions, gzip, write_gds};
 
 /// Why a layout file could not be read or drawn.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -73,6 +79,9 @@ pub enum LayoutError {
     LimitExceeded(String),
     #[error("{0}")]
     NotFound(String),
+    /// Something the file format cannot hold, or an edit that makes no sense.
+    #[error("{0}")]
+    Invalid(String),
     #[error("render error: {0}")]
     Render(String),
 }

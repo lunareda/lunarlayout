@@ -2,41 +2,8 @@
 //! Splitting a GDSII stream into records and decoding their data.
 
 use crate::LayoutError;
-
-/// Record types, named as in the format's specification.
-pub(super) mod rec {
-    pub const HEADER: u8 = 0x00;
-    pub const LIBNAME: u8 = 0x02;
-    pub const UNITS: u8 = 0x03;
-    pub const ENDLIB: u8 = 0x04;
-    pub const BGNSTR: u8 = 0x05;
-    pub const STRNAME: u8 = 0x06;
-    pub const ENDSTR: u8 = 0x07;
-    pub const BOUNDARY: u8 = 0x08;
-    pub const PATH: u8 = 0x09;
-    pub const SREF: u8 = 0x0A;
-    pub const AREF: u8 = 0x0B;
-    pub const TEXT: u8 = 0x0C;
-    pub const LAYER: u8 = 0x0D;
-    pub const DATATYPE: u8 = 0x0E;
-    pub const WIDTH: u8 = 0x0F;
-    pub const XY: u8 = 0x10;
-    pub const ENDEL: u8 = 0x11;
-    pub const SNAME: u8 = 0x12;
-    pub const COLROW: u8 = 0x13;
-    pub const NODE: u8 = 0x15;
-    pub const TEXTTYPE: u8 = 0x16;
-    pub const STRING: u8 = 0x19;
-    pub const STRANS: u8 = 0x1A;
-    pub const MAG: u8 = 0x1B;
-    pub const ANGLE: u8 = 0x1C;
-    pub const PATHTYPE: u8 = 0x21;
-    pub const NODETYPE: u8 = 0x2A;
-    pub const BOX: u8 = 0x2D;
-    pub const BOXTYPE: u8 = 0x2E;
-    pub const BGNEXTN: u8 = 0x30;
-    pub const ENDEXTN: u8 = 0x31;
-}
+use crate::gdsii::decode_real;
+pub(super) use crate::gdsii::rec;
 
 /// One record: its type, its data and where it started.
 ///
@@ -80,31 +47,13 @@ impl Record<'_> {
             .ok_or_else(|| self.error("record is too short for a 4-byte number"))
     }
 
-    /// The `i`-th 8-byte real. This predates IEEE floating point: one sign bit, a 7-bit power of
-    /// 16 offset by 64, and a 56-bit fraction.
+    /// The `i`-th 8-byte real.
     pub fn real(&self, i: usize) -> Result<f64, LayoutError> {
-        let raw = self
-            .data
+        self.data
             .get(i * 8..i * 8 + 8)
             .and_then(|b| b.try_into().ok())
-            .map(u64::from_be_bytes)
-            .ok_or_else(|| self.error("record is too short for an 8-byte number"))?;
-        let exponent = i32::try_from((raw >> 56) & 0x7f).unwrap_or(0) - 64;
-        #[allow(clippy::cast_precision_loss)] // 56 bits rounded to 53 is what every reader does
-        let fraction = (raw & 0x00ff_ffff_ffff_ffff) as f64 / 72_057_594_037_927_936.0; // 2^56
-        let value = fraction * 16f64.powi(exponent);
-        Ok(if raw >> 63 == 1 { -value } else { value })
-    }
-
-    /// Text, without the zero byte that pads it to an even length.
-    pub fn text(&self) -> String {
-        let end = self.data.iter().position(|b| *b == 0);
-        String::from_utf8_lossy(
-            self.data
-                .get(..end.unwrap_or(self.data.len()))
-                .unwrap_or(&[]),
-        )
-        .into_owned()
+            .map(decode_real)
+            .ok_or_else(|| self.error("record is too short for an 8-byte number"))
     }
 }
 
@@ -112,11 +61,41 @@ impl Record<'_> {
 pub(super) struct Records<'a> {
     bytes: &'a [u8],
     at: usize,
+    /// Text is Latin-1, not UTF-8.
+    latin1: bool,
+    /// Text that is not UTF-8 was met while reading as UTF-8.
+    pub bad_text: bool,
 }
 
 impl<'a> Records<'a> {
-    pub const fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes, at: 0 }
+    pub const fn new(bytes: &'a [u8], latin1: bool) -> Self {
+        Self {
+            bytes,
+            at: 0,
+            latin1,
+            bad_text: false,
+        }
+    }
+
+    /// The bytes from `start` up to where reading stands.
+    pub fn since(&self, start: usize) -> &'a [u8] {
+        self.bytes.get(start..self.at).unwrap_or(&[])
+    }
+
+    /// Text, without the zero byte that pads it to an even length.
+    pub fn text(&mut self, r: &Record<'_>) -> String {
+        let end = r.data.iter().position(|b| *b == 0);
+        let bytes = r.data.get(..end.unwrap_or(r.data.len())).unwrap_or(&[]);
+        if self.latin1 {
+            return bytes.iter().map(|b| char::from(*b)).collect();
+        }
+        std::str::from_utf8(bytes).map_or_else(
+            |_| {
+                self.bad_text = true;
+                String::from_utf8_lossy(bytes).into_owned()
+            },
+            str::to_owned,
+        )
     }
 
     /// The next record; `until` names the record the caller still waits for.

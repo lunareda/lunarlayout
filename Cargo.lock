@@ -1115,6 +1115,7 @@ dependencies = [
  "egui",
  "ferrolayout",
  "ferrolayout-egui",
+ "ferrolayout-engine",
  "rfd",
  "serde",
  "serde_json",
@@ -1127,6 +1128,15 @@ version = "0.1.1"
 dependencies = [
  "egui",
  "ferrolayout",
+]
+
+[[package]]
+name = "ferrolayout-engine"
+version = "0.1.1"
+dependencies = [
+ "ferrolayout",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

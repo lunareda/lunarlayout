@@ -5,6 +5,7 @@
 //! out once per cell, children first, and multiplied by the number of copies.
 
 use std::collections::{BTreeMap, HashSet};
+use std::sync::Arc;
 
 use serde::Serialize;
 
@@ -37,6 +38,8 @@ pub struct Hierarchy {
     children: Vec<Vec<ChildSummary>>,
     /// References that would close a loop, as (cell, reference) positions. They are never followed.
     loops: HashSet<(usize, usize)>,
+    /// Every cell after the cells it uses.
+    order: Vec<usize>,
     pub warnings: Vec<String>,
 }
 
@@ -48,13 +51,50 @@ impl Hierarchy {
             counts: vec![BTreeMap::new(); layout.cells.len()],
             ..Self::default()
         };
-        for cell in h.children_first(layout) {
+        h.order = h.children_first(layout);
+        for cell in h.order.clone() {
             h.measure(layout, cell);
         }
         h.children = (0..layout.cells.len())
             .map(|cell| h.unique_children(layout, cell))
             .collect();
         h
+    }
+
+    /// Bring this up to date after an edit turned `before` into `after`. Only the cells that differ
+    /// and those above them are measured again, so an edit in a big chip stays quick.
+    pub fn update(&mut self, before: &Layout, after: &Layout) {
+        let same_cells = before.cells.len() == after.cells.len()
+            && before.cells.len() == self.boxes.len()
+            && before
+                .cells
+                .iter()
+                .zip(&after.cells)
+                .all(|(b, a)| Arc::ptr_eq(b, a) || (b.name == a.name && b.refs == a.refs));
+        if !same_cells {
+            // What holds what has changed, and with it the order, the loops and the children.
+            *self = Self::new(after);
+            return;
+        }
+        let mut stale: Vec<bool> = before
+            .cells
+            .iter()
+            .zip(&after.cells)
+            .map(|(b, a)| !Arc::ptr_eq(b, a))
+            .collect();
+        // Children come first in the order, so one pass reaches every cell above a changed one.
+        for cell in self.order.clone() {
+            let below = self
+                .children(cell)
+                .iter()
+                .any(|c| stale.get(c.cell) == Some(&true));
+            if let Some(s) = stale.get_mut(cell) {
+                *s |= below;
+                if *s {
+                    self.measure(after, cell);
+                }
+            }
+        }
     }
 
     /// The box around a cell and everything in it; `None` when it is empty.
@@ -242,7 +282,8 @@ impl Hierarchy {
 }
 
 /// The box around all copies, given the box of the first.
-pub(crate) fn array_bbox(first: &BBox, r: &CellRef) -> BBox {
+#[must_use]
+pub fn array_bbox(first: &BBox, r: &CellRef) -> BBox {
     let (c, w) = (
         r.array.cols.saturating_sub(1),
         r.array.rows.saturating_sub(1),

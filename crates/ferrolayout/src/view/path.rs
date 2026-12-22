@@ -25,6 +25,7 @@ pub fn path_outline(points: &[Point], width: i32, ends: PathEnds) -> Option<Vec<
     }
     let (ext0, ext1) = match ends {
         PathEnds::Extended(a, b) => (f64::from(a), f64::from(b)),
+        PathEnds::Square => (half, half),
         PathEnds::Flush | PathEnds::Round => (0.0, 0.0),
     };
     let first = *line.first()?;

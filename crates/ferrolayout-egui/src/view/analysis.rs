@@ -191,7 +191,9 @@ impl LayoutView<'_> {
                     continue;
                 }
                 let color = match g.kind {
+                    // ui-components: allow: N and P gates look the same in every theme
                     Some(Doping::N) => Color32::from_rgb(110, 170, 255),
+                    // ui-components: allow: N and P gates look the same in every theme
                     Some(Doping::P) => Color32::from_rgb(255, 165, 90),
                     None => self.style.text_muted,
                 };
@@ -360,6 +362,7 @@ impl LayoutView<'_> {
                 pos2(x(bar.to).max(x(bar.from) + 1.0), y(bar.z_um.0)),
             );
             let [cr, cg, cb] = role_color(tech, bar.layer).unwrap_or([150, 150, 160]);
+            // ui-components: allow: the colour of the layer
             let color = Color32::from_rgb(cr, cg, cb);
             painter.rect_filled(r, 0.0, color.gamma_multiply(0.75));
             painter.rect_stroke(r, 0.0, Stroke::new(1.0_f32, color), StrokeKind::Inside);

@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `cargo xtask ui-components`: the viewer widget draws with the host's colours
-//! (`WaveChrome` and the plot theme) and its own small controls, not with raw egui windows,
-//! areas or colours.
+//! `cargo xtask ui-components`: the layout widget draws with the host's colours
+//! (`LayoutViewStyle`), not with raw egui windows, areas or colours.
 //!
-//! Allowed without a marker: `menus/chrome.rs` (the default chrome colours), `menus/controls.rs`
-//! (the widget's own buttons, menus and select) and `paint/mod.rs` (the plot painter, whose colours
-//! come from the plot and trace palettes). Anywhere else a line may carry `ui-components: allow` with
+//! Allowed without a marker: `chrome.rs` (the default colours), `stipple.rs` and `view/paint.rs`
+//! (the painters, whose colours come from the layers). Anywhere else a line may carry `ui-components: allow` with
 //! a short reason. Test modules (everything after `#[cfg(test)]`) are skipped.
 
 use std::{
@@ -14,9 +12,9 @@ use std::{
     process::ExitCode,
 };
 
-const ROOT: &str = "crates/ferrowave-egui/src";
+const ROOT: &str = "crates/ferrolayout-egui/src";
 const ALLOW_MARKER: &str = "ui-components: allow";
-const ALLOWED_PREFIXES: &[&str] = &["menus/chrome.rs", "menus/controls.rs", "paint/mod.rs"];
+const ALLOWED_PREFIXES: &[&str] = &["chrome.rs", "stipple.rs", "view/paint.rs"];
 const RAW_PATTERNS: &[&str] = &[
     "Window::new(",
     "Area::new(",
@@ -47,6 +45,11 @@ pub fn run_ui_guard() -> ExitCode {
     let mut files = Vec::new();
     collect_rs(Path::new(ROOT), &mut files);
     files.sort();
+    if files.is_empty() {
+        // The folder was renamed or moved: a check of nothing must not pass.
+        eprintln!("ui-components: no files in {ROOT}");
+        return ExitCode::FAILURE;
+    }
     let mut findings = Vec::new();
     for file in &files {
         let Ok(text) = fs::read_to_string(file) else {
@@ -90,7 +93,7 @@ fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Scan one file's text. `rel` is the path below `crates/ferrowave-egui/src`, with `/`.
+/// Scan one file's text. `rel` is the path below `crates/ferrolayout-egui/src`, with `/`.
 pub fn scan(rel: &str, text: &str) -> Vec<Finding> {
     if ALLOWED_PREFIXES.iter().any(|p| rel.starts_with(p)) {
         return Vec::new();
@@ -127,12 +130,12 @@ mod tests {
     #[test]
     fn raw_widgets_are_found_outside_components_unless_marked() {
         let text = "let w = egui::Window::new(\"x\");\nlet c = Color32::WHITE; // ui-components: allow: text measure\n// ui-components: allow: floating card\nlet a = Area::new(id);\n#[cfg(test)]\nlet t = Color32::BLACK;\n";
-        let found = scan("menus/mod.rs", text);
+        let found = scan("layers.rs", text);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].line, 1);
         assert_eq!(found[0].pattern, "Window::new(");
-        assert!(scan("menus/controls.rs", text).is_empty());
-        assert!(scan("paint/mod.rs", text).is_empty());
-        assert_eq!(scan("paint/lanes.rs", text).len(), 1);
+        assert!(scan("chrome.rs", text).is_empty());
+        assert!(scan("view/paint.rs", text).is_empty());
+        assert_eq!(scan("view/show.rs", text).len(), 1);
     }
 }

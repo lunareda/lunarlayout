@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Editing a chip layout: one open layout, what is selected in it, and its undo history.
+//!
+//! [`Editor::execute`] is the only way to change a layout. It takes a command id and JSON and
+//! returns JSON, so the canvas, the command line, FerroSchem, scripts and agents all do the same
+//! things in the same way. Lengths in JSON are micrometres.
+//!
+//! A command either does all of its work or none: on an error the layout is as it was.
+//!
+//! This crate has no files, no clock and no UI; the host supplies those.
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unimplemented,
+    clippy::todo,
+    clippy::unreachable
+)]
+
+mod commands;
+mod history;
+mod params;
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use ferrolayout::{Cell, Hierarchy, ItemId, Layout, LayoutError, WriteOptions, write_gds};
+use serde_json::Value;
+
+pub use commands::catalog;
+use history::History;
+pub use history::{MAX_ITEMS, MAX_STEPS};
+
+/// What `layout.commands` lists.
+#[derive(Debug, Clone)]
+pub struct CommandMeta {
+    pub id: &'static str,
+    pub label: &'static str,
+    /// Whether it can change the layout, and so may add an undo step.
+    pub edits: bool,
+    pub params_schema: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum EditError {
+    #[error("unknown command: {0}")]
+    UnknownCommand(String),
+    #[error("invalid parameters: {0}")]
+    InvalidParams(String),
+    #[error(transparent)]
+    Layout(#[from] LayoutError),
+    #[error("step {step} (`{id}`): {source}")]
+    Batch {
+        step: usize,
+        id: String,
+        source: Box<EditError>,
+    },
+}
+
+/// The part of the editor that undo brings back. A clone shares the cells.
+#[derive(Debug, Clone)]
+pub(crate) struct State {
+    pub layout: Arc<Layout>,
+    /// The cell being edited.
+    pub cell: String,
+    /// Shapes and placements of that cell.
+    pub selection: BTreeSet<ItemId>,
+}
+
+impl State {
+    pub(crate) fn current(&self) -> Result<&Cell, EditError> {
+        self.layout.cell(&self.cell).ok_or_else(no_cell_open)
+    }
+
+    /// The current cell for changing it. Asking for it counts as an edit, so check first.
+    pub(crate) fn current_mut(&mut self) -> Result<&mut Cell, EditError> {
+        let index = self
+            .layout
+            .cell_position(&self.cell)
+            .ok_or_else(no_cell_open)?;
+        Arc::make_mut(&mut self.layout)
+            .cell_mut(index)
+            .ok_or_else(no_cell_open)
+    }
+}
+
+fn no_cell_open() -> EditError {
+    EditError::InvalidParams("no cell is open; add one with `layout.cell.add`".to_owned())
+}
+
+/// What commands work on: the state, and the sizes of cells worked out from it.
+#[derive(Debug, Clone)]
+pub(crate) struct Work {
+    pub state: State,
+    hierarchy: Arc<Hierarchy>,
+    /// The layout `hierarchy` belongs to.
+    measured: Arc<Layout>,
+    /// Points are moved onto multiples of this, in database units.
+    pub grid: i32,
+}
+
+impl Work {
+    /// The sizes of the cells as they are now, also in the middle of a batch.
+    pub(crate) fn measure(&mut self) -> &Hierarchy {
+        if !Arc::ptr_eq(&self.measured, &self.state.layout) {
+            Arc::make_mut(&mut self.hierarchy).update(&self.measured, &self.state.layout);
+            self.measured = self.state.layout.clone();
+        }
+        &self.hierarchy
+    }
+}
+
+/// An open layout with its selection and history.
+#[derive(Debug, Clone)]
+pub struct Editor {
+    work: Work,
+    history: History,
+    /// Grows with every change of layout, cell or selection, for hosts that keep something derived.
+    revision: u64,
+    /// The history step that matches the file.
+    saved: Option<u64>,
+}
+
+impl Editor {
+    /// Edit `layout`, starting in `cell`, or in the biggest top cell without one.
+    ///
+    /// # Errors
+    /// When `cell` is not in the layout.
+    pub fn new(layout: Layout, cell: Option<&str>) -> Result<Self, EditError> {
+        let hierarchy = Hierarchy::new(&layout);
+        let cell = match cell {
+            Some(name) if layout.cell(name).is_some() => name.to_owned(),
+            Some(name) => {
+                return Err(
+                    LayoutError::NotFound(format!("no cell `{name}` in the layout")).into(),
+                );
+            }
+            None => biggest_top(&layout, &hierarchy),
+        };
+        let state = State {
+            layout: Arc::new(layout),
+            cell,
+            selection: BTreeSet::new(),
+        };
+        let history = History::new(state.clone());
+        Ok(Self {
+            work: Work {
+                measured: state.layout.clone(),
+                state,
+                hierarchy: Arc::new(hierarchy),
+                grid: 1,
+            },
+            saved: Some(history.current()),
+            history,
+            revision: 0,
+        })
+    }
+
+    #[must_use]
+    pub const fn layout(&self) -> &Arc<Layout> {
+        &self.work.state.layout
+    }
+
+    #[must_use]
+    pub const fn hierarchy(&self) -> &Arc<Hierarchy> {
+        &self.work.hierarchy
+    }
+
+    /// The cell being edited; empty when the layout has none.
+    #[must_use]
+    pub fn cell(&self) -> &str {
+        &self.work.state.cell
+    }
+
+    #[must_use]
+    pub const fn selection(&self) -> &BTreeSet<ItemId> {
+        &self.work.state.selection
+    }
+
+    #[must_use]
+    pub const fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// The label of the step that undo would take back.
+    #[must_use]
+    pub fn undo_label(&self) -> Option<&str> {
+        self.history.undo_label()
+    }
+
+    #[must_use]
+    pub fn redo_label(&self) -> Option<&str> {
+        self.history.redo_label()
+    }
+
+    /// Whether the layout differs from its file.
+    #[must_use]
+    pub fn is_modified(&self) -> bool {
+        self.saved != Some(self.history.current())
+    }
+
+    /// The layout as a GDSII stream. Call [`Self::mark_saved`] once it is safely in its file.
+    ///
+    /// # Errors
+    /// When the format cannot hold something in the layout.
+    pub fn to_gds(&self, options: &WriteOptions) -> Result<Vec<u8>, EditError> {
+        Ok(write_gds(&self.work.state.layout, options)?)
+    }
+
+    pub fn mark_saved(&mut self) {
+        self.saved = Some(self.history.current());
+    }
+
+    /// Run one command.
+    ///
+    /// # Errors
+    /// When the command is not known, its parameters are wrong or the edit makes no sense. Nothing
+    /// has changed then.
+    pub fn execute(&mut self, id: &str, params: &Value) -> Result<Value, EditError> {
+        match id {
+            "layout.undo" | "layout.redo" => {
+                let step = if id == "layout.undo" {
+                    self.history.undo()
+                } else {
+                    self.history.redo()
+                };
+                let Some(state) = step.map(|s| s.state.clone()) else {
+                    return Ok(serde_json::json!({ "changed": false }));
+                };
+                self.show(state);
+                Ok(serde_json::json!({ "changed": true, "cell": self.work.state.cell }))
+            }
+            "layout.info" => Ok(self.info()),
+            "layout.grid.set" => {
+                self.work.grid =
+                    params::Params::new(params, &self.work.state.layout, 1).length("um")?;
+                Ok(serde_json::json!({ "ok": true }))
+            }
+            _ => self.run(id, params),
+        }
+    }
+
+    fn run(&mut self, id: &str, params: &Value) -> Result<Value, EditError> {
+        let label = commands::label(id, params)?;
+        let mut work = self.work.clone();
+        let result = commands::apply(&mut work, id, params)?;
+        // Dropping the old state here lets `measure` change the sizes in place.
+        let before = std::mem::replace(&mut self.work, work).state;
+        if !Arc::ptr_eq(&before.layout, &self.work.state.layout) {
+            self.work.measure();
+            // Undo selects what was selected when the edit was made.
+            self.history.leave(&before);
+            self.history.push(label, self.work.state.clone());
+            self.revision += 1;
+        } else if before.cell != self.work.state.cell
+            || before.selection != self.work.state.selection
+        {
+            self.revision += 1;
+        }
+        Ok(result)
+    }
+
+    fn show(&mut self, state: State) {
+        self.work.state = state;
+        self.work.measure();
+        self.revision += 1;
+    }
+
+    fn info(&self) -> Value {
+        let layout = &self.work.state.layout;
+        serde_json::json!({
+            "name": layout.name,
+            "dbu_um": layout.dbu_um,
+            "grid_um": params::um(self.work.grid, layout.dbu_um),
+            "cell": self.work.state.cell,
+            "cells": layout.cells.len(),
+            "top_cells": layout.top_cells(),
+            "selected": self.work.state.selection.len(),
+            "modified": self.is_modified(),
+            "undo": self.undo_label(),
+            "redo": self.redo_label(),
+            "warnings": layout.warnings,
+        })
+    }
+}
+
+/// Files often carry small unused cells beside the chip, so the biggest top cell is the one meant.
+fn biggest_top(layout: &Layout, hierarchy: &Hierarchy) -> String {
+    let area = |name: &str| {
+        layout
+            .cell_position(name)
+            .and_then(|i| hierarchy.bbox(i))
+            .map_or(-1.0, |b| b.width() * b.height())
+    };
+    let mut best: Option<(&str, f64)> = None;
+    for name in layout.top_cells() {
+        let a = area(name);
+        if best.is_none_or(|(_, b)| a > b) {
+            best = Some((name, a));
+        }
+    }
+    best.map(|(name, _)| name.to_owned())
+        .or_else(|| layout.cells.first().map(|c| c.name.clone()))
+        .unwrap_or_default()
+}

@@ -180,6 +180,7 @@ pub fn paint_scale_bar(
     let y = rect.bottom() - pad;
     let x0 = rect.left() + pad;
     let x1 = x0 + bar_px;
+    // ui-components: allow: the host's background, see-through
     let bg = Color32::from_rgba_unmultiplied(
         style.background.r(),
         style.background.g(),
@@ -206,6 +207,7 @@ pub fn paint_scale_bar(
 pub fn paint_box_zoom(painter: &egui::Painter, start: Pos2, end: Pos2, style: &LayoutViewStyle) {
     let r = Rect::from_two_pos(start, end);
     let fill =
+        // ui-components: allow: the host's accent, see-through
         Color32::from_rgba_unmultiplied(style.accent.r(), style.accent.g(), style.accent.b(), 28);
     painter.rect_filled(r, 0.0, fill);
     painter.rect_stroke(

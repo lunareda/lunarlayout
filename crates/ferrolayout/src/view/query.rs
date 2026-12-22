@@ -8,7 +8,8 @@ use serde::Serialize;
 
 use crate::display::{DisplayItem, DisplayList};
 use crate::geom::{edges, point_in_polygon, points_bbox, polygon_area};
-use crate::model::{BBox, LayerId, Layout};
+use crate::model::{BBox, LayerId, Layout, Point, Shape, ShapeKind};
+use crate::path::path_outline;
 use crate::render::LayerLook;
 
 const LEAF_SIZE: usize = 16;
@@ -306,6 +307,33 @@ pub fn snap_display(
     }
 
     best_vertex.or(best_edge).map(|(p, _)| p)
+}
+
+/// Whether `shape`, in the coordinates of its own cell, covers `point` or comes within `tol` of it.
+/// A label is a point, and a path without width is a line.
+#[must_use]
+pub fn shape_covers(shape: &Shape, point: (f64, f64), tol: f64) -> bool {
+    let real = |p: &Point| (f64::from(p.x), f64::from(p.y));
+    let outline: Vec<(f64, f64)> = match &shape.kind {
+        ShapeKind::Rect(a, b) => {
+            let ((x0, y0), (x1, y1)) = (real(a), real(b));
+            vec![(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        }
+        ShapeKind::Polygon(points) => points.iter().map(real).collect(),
+        ShapeKind::Path {
+            points,
+            width,
+            ends,
+        } => {
+            path_outline(points, *width, *ends).unwrap_or_else(|| points.iter().map(real).collect())
+        }
+        ShapeKind::Text { at, .. } => {
+            let (x, y) = real(at);
+            return (x - point.0).hypot(y - point.1) <= tol;
+        }
+    };
+    point_in_polygon(point, &outline)
+        || nearest_edge_point(point, &outline).is_some_and(|(_, d2)| d2 <= tol * tol)
 }
 
 fn nearest_edge_point(p: (f64, f64), pts: &[(f64, f64)]) -> Option<((f64, f64), f64)> {

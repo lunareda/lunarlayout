@@ -10,8 +10,11 @@ use ferrolayout::{
     DisplayOptions, Hierarchy, LayerStyle, Layout, MAX_GDS_BYTES, MarkerShape, RenderOptions,
     build_display, load_mag, parse_gds, parse_lyp, parse_lyrdb, parse_mag, render_png, render_svg,
 };
+use ferrolayout_engine::Editor;
 use serde::Serialize;
 use thiserror::Error;
+
+use crate::save::save_gds;
 
 /// Cap for text auxiliary files (`.lyp`, `.lyrdb`).
 const MAX_TEXT_BYTES: u64 = 64 * 1024 * 1024;
@@ -28,6 +31,8 @@ pub enum AppError {
     TooLarge { path: String, limit: u64 },
     #[error("{0}")]
     Layout(#[from] ferrolayout::LayoutError),
+    #[error("{0}")]
+    Edit(#[from] ferrolayout_engine::EditError),
     #[error("{0}")]
     Usage(String),
 }
@@ -151,6 +156,30 @@ pub fn load_lyrdb_file(path: &Path) -> Result<Vec<MarkerShape>, AppError> {
     Ok(markers)
 }
 
+/// Run a list of `{ "id", "params" }` commands on a layout and save the result to `output`. Returns
+/// what each command answered. Without `input` the layout starts empty, in units of 1 nm.
+///
+/// The commands are one batch: when one fails, nothing is saved.
+pub fn exec_file(
+    input: Option<&Path>,
+    commands: &Path,
+    output: Option<&Path>,
+) -> Result<serde_json::Value, AppError> {
+    let layout = match input {
+        Some(path) => load_layout_file(path)?.layout,
+        None => Layout::new("LIB", 0.001)?,
+    };
+    let bytes = read_bounded(commands, MAX_TEXT_BYTES)?;
+    let steps: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|e| AppError::Usage(format!("{}: {e}", commands.display())))?;
+    let mut editor = Editor::new(layout, None)?;
+    let result = editor.execute("layout.batch", &serde_json::json!({ "steps": steps }))?;
+    if let Some(path) = output {
+        save_gds(&editor, path)?;
+    }
+    Ok(result)
+}
+
 #[derive(Debug, Serialize)]
 pub struct InspectSummary {
     pub name: String,
@@ -270,6 +299,25 @@ mod tests {
         assert!(render_file(&mag, &svg, None, None, 400, 300).is_ok());
         let svg_text = fs::read_to_string(&svg).unwrap_or_default();
         assert!(svg_text.starts_with("<svg"));
+
+        // Edit, save over the file, and find the edit in it. A failing script leaves the file alone.
+        let gds = dir.join("new.gds");
+        let script = dir.join("edit.json");
+        let draw = r#"[{"id":"layout.cell.add","params":{"name":"a"}},
+            {"id":"layout.shape.add","params":{"layer":"68/20","rect":[0,0,1,1]}}]"#;
+        assert!(fs::write(&script, draw).is_ok());
+        assert!(exec_file(None, &script, Some(&gds)).is_ok());
+        let more = r#"[{"id":"layout.edit.copy","params":{"ids":[0],"dx":2}}]"#;
+        assert!(fs::write(&script, more).is_ok());
+        assert!(exec_file(Some(&gds), &script, Some(&gds)).is_ok());
+        let saved = fs::read(&gds).unwrap_or_default();
+        assert_eq!(
+            inspect_file(&gds, None).map_or(0, |s| s.total_flat_shapes),
+            2
+        );
+        assert!(fs::write(&script, r#"[{"id":"layout.edit.delete"}]"#).is_ok());
+        assert!(exec_file(Some(&gds), &script, Some(&gds)).is_err());
+        assert_eq!(fs::read(&gds).unwrap_or_default(), saved);
 
         // Truncated GDSII stream returns an error and never panics.
         assert!(inspect_file(&bad, None).is_err());

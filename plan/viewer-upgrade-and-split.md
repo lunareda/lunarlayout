@@ -109,6 +109,8 @@ Follows the exact steps of `plan/ferrowave-split.md`:
 ---
 
 ## Phase 3 — Layout Designer & Editor (Post-v0.1 in `ferro-eda/ferrolayout`)
+**Replaced on 2026-12-22 by [editor-plan.md](./editor-plan.md):** editing comes before OASIS, for the
+29 December release. The list below is the older order.
 - **Readability, 2.5D and 3D track:** see [ferrolayout-visual-plan.md](./visual-plan.md).
 - **v0.2.0:** OASIS (`.oas`) reader, layout XOR/diff overlay, schematic ↔ layout net cross-probing
   protocol.

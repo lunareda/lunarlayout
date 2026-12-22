@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Standalone FerroLayout binary: desktop GUI viewer and headless `inspect` / `render` CLI.
+//! Standalone FerroLayout binary: desktop GUI viewer and headless `inspect`, `render` and `exec` CLI.
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -12,12 +12,13 @@
 mod app;
 mod brand;
 mod io;
+mod save;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use crate::app::FerroLayoutApp;
-use crate::io::{AppError, inspect_file, render_file};
+use crate::io::{AppError, exec_file, inspect_file, render_file};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -34,9 +35,10 @@ fn run(args: &[String]) -> Result<(), AppError> {
     match args.first().map(String::as_str) {
         Some("inspect") => run_inspect(args.get(1..).unwrap_or(&[])),
         Some("render") => run_render(args.get(1..).unwrap_or(&[])),
+        Some("exec") => run_exec(args.get(1..).unwrap_or(&[])),
         Some("-h" | "--help") => {
             println!(
-                "Usage:\n  ferrolayout [file.gds|file.gds.gz|file.mag] [--lyp FILE] [--lyrdb FILE]\n  ferrolayout inspect <file> [--cell NAME]\n  ferrolayout render <file> -o <out.svg|out.png> [--cell NAME] [--lyp FILE] [--width N] [--height N]"
+                "Usage:\n  ferrolayout [file.gds|file.gds.gz|file.mag] [--lyp FILE] [--lyrdb FILE]\n  ferrolayout inspect <file> [--cell NAME]\n  ferrolayout render <file> -o <out.svg|out.png> [--cell NAME] [--lyp FILE] [--width N] [--height N]\n  ferrolayout exec [file.gds] --commands <edits.json> [-o out.gds|out.gds.gz]\n\nexec runs a JSON list of {{ \"id\", \"params\" }} edits, starting with an empty layout when no file\nis given; the command `layout.commands` lists them all."
             );
             Ok(())
         }
@@ -121,6 +123,36 @@ fn run_render(args: &[String]) -> Result<(), AppError> {
         width,
         height,
     )
+}
+
+fn run_exec(args: &[String]) -> Result<(), AppError> {
+    let mut input: Option<PathBuf> = None;
+    let mut commands: Option<PathBuf> = None;
+    let mut output: Option<PathBuf> = None;
+    let mut i = 0;
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
+            "--commands" => {
+                i += 1;
+                commands = args.get(i).map(PathBuf::from);
+            }
+            "-o" | "--output" => {
+                i += 1;
+                let path = args.get(i).map(PathBuf::from);
+                output = Some(path.ok_or_else(|| AppError::Usage(format!("{arg} needs a file")))?);
+            }
+            other if !other.starts_with('-') && input.is_none() => {
+                input = Some(PathBuf::from(other));
+            }
+            other => return Err(AppError::Usage(format!("unexpected argument: {other}"))),
+        }
+        i += 1;
+    }
+    let commands =
+        commands.ok_or_else(|| AppError::Usage("exec requires --commands <file>".to_owned()))?;
+    let result = exec_file(input.as_deref(), &commands, output.as_deref())?;
+    println!("{result}");
+    Ok(())
 }
 
 fn run_gui(args: &[String]) -> Result<(), AppError> {

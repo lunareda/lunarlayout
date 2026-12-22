@@ -1,6 +1,6 @@
 [package]
 name = "ferrolayout"
-description = "Read-only GDSII (.gds, .gds.gz), Magic (.mag), KLayout layer properties (.lyp), and marker database (.lyrdb) readers with a bounded display list, spatial queries, and SVG/PNG renderer"
+description = "Chip layouts: GDSII (.gds, .gds.gz) reader and writer, Magic (.mag), KLayout layer properties (.lyp) and marker database (.lyrdb) readers, a bounded display list, spatial queries, and SVG/PNG renderer"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

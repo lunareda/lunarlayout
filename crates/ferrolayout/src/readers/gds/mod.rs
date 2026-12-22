@@ -5,6 +5,9 @@
 //! that includes the header, a record type and a data type. Nesting comes from paired records:
 //! `BGNLIB .. ENDLIB` holds cells (`BGNSTR .. ENDSTR`), which hold elements
 //! (`BOUNDARY`, `PATH`, `SREF`, .. up to `ENDEL`).
+//!
+//! Whatever the model has no field for is kept as it stands in the file, so that
+//! [`write_gds`](crate::write_gds) can put it back.
 
 mod element;
 mod record;
@@ -13,15 +16,15 @@ mod tests;
 
 use std::borrow::Cow;
 
+use std::sync::Arc;
+
+use crate::gdsii::{KLAYOUT_CONTEXT, LibrarySource};
 use crate::model::{Cell, Layout};
 use crate::{LayoutError, gds::element::read_element};
-use record::{Records, rec};
+use record::{Record, Records, rec};
 
 /// Largest stream accepted (1 GiB), both compressed and decompressed.
 pub const MAX_GDS_BYTES: usize = 1024 * 1024 * 1024;
-
-/// KLayout stores data about generated cells in a cell of this name. It is not part of the layout.
-const KLAYOUT_CONTEXT: &str = "$$$CONTEXT_INFO$$$";
 
 /// Read a whole GDSII stream (plain `.gds` or gzip-compressed `.gds.gz`).
 ///
@@ -100,17 +103,38 @@ fn skip_cstr(bytes: &[u8], start: usize) -> Option<usize> {
 }
 
 fn parse_gds_uncompressed(bytes: &[u8]) -> Result<Layout, LayoutError> {
-    let mut records = Records::new(bytes);
+    let mut records = Records::new(bytes, false);
+    let layout = read_library(&mut records, false)?;
+    if !records.bad_text {
+        return Ok(layout);
+    }
+    // Older tools wrote names and labels in Latin-1. Every byte is a letter there, so nothing is
+    // lost, and two names cannot turn into the same one.
+    read_library(&mut Records::new(bytes, true), true)
+}
+
+fn read_library(records: &mut Records<'_>, latin1: bool) -> Result<Layout, LayoutError> {
     let first = records.expect_next("HEADER")?;
     if first.kind != rec::HEADER {
         return Err(first.error("not a GDSII file: the first record is not HEADER"));
     }
 
     let mut layout = Layout::default();
+    let mut source = LibrarySource {
+        version: first.data.to_vec(),
+        latin1,
+        ..LibrarySource::default()
+    };
+    let mut named = false;
     loop {
         let r = records.expect_next("ENDLIB")?;
         match r.kind {
-            rec::LIBNAME => layout.name = r.text(),
+            rec::BGNLIB => source.dates = r.data.to_vec(),
+            rec::LIBNAME => {
+                layout.name = records.text(&r);
+                source.name.clone_from(&layout.name);
+                named = true;
+            }
             rec::UNITS => {
                 // Two numbers: user units per database unit, and metres per database unit.
                 let metres = r.real(1)?;
@@ -123,11 +147,14 @@ fn parse_gds_uncompressed(bytes: &[u8]) -> Result<Layout, LayoutError> {
                 if layout.dbu_um <= 0.0 {
                     layout.dbu_um = um;
                 }
+                source.units = r.data.to_vec();
+                source.dbu_um = layout.dbu_um;
             }
-            rec::BGNSTR => read_cell(&mut records, &mut layout)?,
+            rec::BGNSTR => read_cell(&r, records, &mut layout, &mut source)?,
             rec::ENDLIB => break,
             // Library-wide extras (fonts, generations, attribute tables) do not affect drawing.
-            _ => {}
+            _ if named => source.after_name.extend(records.since(r.offset)),
+            _ => source.before_name.extend(records.since(r.offset)),
         }
     }
     if layout.dbu_um <= 0.0 {
@@ -137,16 +164,23 @@ fn parse_gds_uncompressed(bytes: &[u8]) -> Result<Layout, LayoutError> {
             message: "the UNITS record is missing".to_owned(),
         });
     }
+    layout.source = Some(Arc::new(source));
     warn_missing_cells(&mut layout);
     Ok(layout)
 }
 
-fn read_cell(records: &mut Records<'_>, layout: &mut Layout) -> Result<(), LayoutError> {
+fn read_cell(
+    open: &Record<'_>,
+    records: &mut Records<'_>,
+    layout: &mut Layout,
+    source: &mut LibrarySource,
+) -> Result<(), LayoutError> {
     let mut cell = Cell::default();
+    cell.source.dates = open.data.try_into().ok();
     loop {
         let r = records.expect_next("ENDSTR")?;
         match r.kind {
-            rec::STRNAME => cell.name = r.text(),
+            rec::STRNAME => cell.name = records.text(&r),
             rec::ENDSTR => {
                 if cell.name.is_empty() {
                     return Err(r.error("cell without a name"));
@@ -162,9 +196,39 @@ fn read_cell(records: &mut Records<'_>, layout: &mut Layout) -> Result<(), Layou
             | rec::AREF
             | rec::TEXT
             | rec::NODE
-            | rec::BOX => read_element(r.kind, records, layout, &mut cell)?,
+            | rec::BOX
+                if cell.name == KLAYOUT_CONTEXT =>
+            {
+                source.context.push(read_context(&r, records)?);
+            }
+            rec::BOUNDARY
+            | rec::PATH
+            | rec::SREF
+            | rec::AREF
+            | rec::TEXT
+            | rec::NODE
+            | rec::BOX => read_element(&r, records, layout, &mut cell)?,
             rec::BGNSTR | rec::ENDLIB => {
                 return Err(r.error("cell is not closed with ENDSTR"));
+            }
+            _ => cell.source.records.extend(records.since(r.offset)),
+        }
+    }
+}
+
+/// One element of KLayout's own cell: the cell it describes, if any, and all of its records.
+fn read_context(
+    open: &Record<'_>,
+    records: &mut Records<'_>,
+) -> Result<(Option<String>, Vec<u8>), LayoutError> {
+    let mut about = None;
+    loop {
+        let r = records.expect_next("ENDEL")?;
+        match r.kind {
+            rec::SNAME => about = Some(records.text(&r)),
+            rec::ENDEL => return Ok((about, records.since(open.offset).to_vec())),
+            rec::BGNSTR | rec::ENDSTR | rec::ENDLIB => {
+                return Err(r.error("element is not closed with ENDEL"));
             }
             _ => {}
         }

@@ -3,8 +3,9 @@
 
 use crate::LayoutError;
 use crate::gds::record::{Record, Records, rec};
+use crate::gdsii::Extras;
 use crate::model::{
-    ArraySpec, Cell, CellRef, Layer, Layout, PathEnds, Point, Shape, ShapeKind, Transform,
+    ArraySpec, Cell, CellRef, ItemId, Layer, Layout, PathEnds, Point, ShapeKind, Transform,
 };
 
 /// Everything an element can carry. Which fields matter depends on the element.
@@ -23,20 +24,32 @@ struct Fields {
     mirror: bool,
     mag: Option<f64>,
     angle: f64,
+    extras: Extras,
 }
 
-/// Read the records up to `ENDEL` and add the element to `cell`.
+/// Read the records up to `ENDEL` and add the element, which opened with `open`, to `cell`.
 pub(super) fn read_element(
-    kind: u8,
+    open: &Record<'_>,
     records: &mut Records<'_>,
     layout: &mut Layout,
     cell: &mut Cell,
 ) -> Result<(), LayoutError> {
+    let kind = open.kind;
+    let is_text = kind == rec::TEXT;
     let mut f = Fields::default();
+    f.extras.from_box = kind == rec::BOX;
     let end = loop {
         let r = records.expect_next("ENDEL")?;
+        // The model has no field for how a label is drawn.
+        let label_look = matches!(
+            r.kind,
+            rec::WIDTH | rec::PATHTYPE | rec::STRANS | rec::MAG | rec::ANGLE
+        );
         match r.kind {
             rec::ENDEL => break r,
+            _ if is_text && label_look => {
+                f.extras.records.extend(records.since(r.offset));
+            }
             rec::LAYER => f.layer = layer_number(&r)?,
             rec::DATATYPE | rec::TEXTTYPE | rec::BOXTYPE | rec::NODETYPE => {
                 f.datatype = layer_number(&r)?;
@@ -47,31 +60,44 @@ pub(super) fn read_element(
             rec::ENDEXTN => f.end_ext = r.int32(0)?,
             // Long outlines are split over several XY records, so add to what is there.
             rec::XY => read_points(&r, &mut f.points)?,
-            rec::SNAME => f.name = r.text(),
-            rec::STRING => f.text = r.text(),
+            rec::SNAME => f.name = records.text(&r),
+            rec::STRING => f.text = records.text(&r),
             rec::COLROW => f.cols_rows = Some((r.uint16(0)?, r.uint16(1)?)),
-            rec::STRANS => f.mirror = r.int16(0)? < 0, // bit 0, the sign bit
+            rec::STRANS => {
+                let bits = r.int16(0)?;
+                f.mirror = bits < 0; // bit 0, the sign bit
+                // The other bits say that size or angle ignore the parent's; no viewer obeys them.
+                if bits & i16::MAX != 0 {
+                    f.extras.records.extend(records.since(r.offset));
+                }
+            }
             rec::MAG => f.mag = Some(r.real(0)?),
             rec::ANGLE => f.angle = r.real(0)?,
             rec::BGNSTR | rec::ENDSTR | rec::ENDLIB => {
                 return Err(r.error("element is not closed with ENDEL"));
             }
-            _ => {}
+            // Properties, flags, and whatever else a tool wrote.
+            _ => f.extras.records.extend(records.since(r.offset)),
         }
     };
     match kind {
         rec::SREF | rec::AREF => {
             let r = cell_ref(kind, f, &end)?;
-            cell.refs.push(r);
+            cell.add_ref(r);
         }
-        rec::NODE => {} // electrical hints, never drawn
+        // Electrical hints, never drawn.
+        rec::NODE => cell.source.elements.extend(records.since(open.offset)),
         _ => {
+            let mut extras = std::mem::take(&mut f.extras);
+            extras.absolute_width = kind == rec::PATH && f.width < 0;
             if let Some((layer, kind)) = shape(kind, f) {
                 let layer = layout.intern_layer(layer);
-                cell.shapes.push(Shape { layer, kind });
+                let extras = (!extras.is_empty()).then(|| Box::new(extras));
+                cell.add_shape(layer, kind, extras);
             } else {
+                cell.source.elements.extend(records.since(open.offset));
                 layout.warn(format!(
-                    "cell `{}`: shape without area or points at byte {} left out",
+                    "cell `{}`: shape without area or points at byte {} is not drawn",
                     cell.name, end.offset
                 ));
             }
@@ -115,10 +141,9 @@ fn shape(kind: u8, f: Fields) -> Option<(Layer, ShapeKind)> {
         rec::PATH => {
             // A negative width means "do not scale with the cell"; the size is the same here.
             let width = f.width.saturating_abs();
-            let half = width / 2;
             let ends = match f.path_type {
                 1 => PathEnds::Round,
-                2 => PathEnds::Extended(half, half),
+                2 => PathEnds::Square,
                 4 => PathEnds::Extended(f.begin_ext, f.end_ext),
                 _ => PathEnds::Flush,
             };
@@ -202,9 +227,11 @@ fn cell_ref(kind: u8, f: Fields, end: &Record<'_>) -> Result<CellRef, LayoutErro
         ArraySpec::single()
     };
     Ok(CellRef {
+        id: ItemId(0), // the cell gives it one
         cell: f.name,
         name: None,
         transform: Transform::gds(f.mirror, mag, f.angle, x, y),
         array,
+        extras: (!f.extras.is_empty()).then(|| Box::new(f.extras)),
     })
 }

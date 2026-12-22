@@ -119,6 +119,7 @@ fn paint_one_ruler<F>(
     let size = galley.size();
     let box_center = mid - Vec2::new(0.0_f32, size.y * 0.5_f32 + 6.0_f32);
     let pill = Rect::from_center_size(box_center, size + Vec2::new(10.0_f32, 4.0_f32));
+    // ui-components: allow: the host's background, see-through
     let bg = Color32::from_rgba_unmultiplied(
         style.background.r(),
         style.background.g(),

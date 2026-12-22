@@ -6,8 +6,11 @@
 //! numbers of *database units*; [`Layout::dbu_um`] says how many micrometres one unit is.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use serde::Serialize;
+
+use crate::gdsii::{CellSource, Extras, LibrarySource};
 
 /// Index of a layer in [`Layout::layers`].
 ///
@@ -15,6 +18,11 @@ use serde::Serialize;
 /// compiler now rejects passing a cell index where a layer index is expected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 pub struct LayerId(pub u32);
+
+/// Names one shape or placement of a cell. Shapes and placements of a cell share the numbers, which
+/// only grow, so an id still means the same thing after other items were added or deleted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+pub struct ItemId(pub u32);
 
 /// A drawing layer. GDSII numbers its layers, Magic names them.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
@@ -105,6 +113,8 @@ pub enum PathEnds {
     #[default]
     Flush,
     Round,
+    /// Extended by half the width at both ends.
+    Square,
     /// Extended by these many units at the start and the end.
     Extended(i32, i32),
 }
@@ -127,8 +137,12 @@ pub enum ShapeKind {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Shape {
+    pub id: ItemId,
     pub layer: LayerId,
     pub kind: ShapeKind,
+    /// What the file said about it that the model has no field for; written back on saving.
+    #[serde(skip)]
+    pub extras: Option<Box<Extras>>,
 }
 
 /// An affine map `x' = a*x + b*y + c`, `y' = d*x + e*y + f`: rotation, mirror, scale and shift.
@@ -257,18 +271,27 @@ impl ArraySpec {
 /// One placement (or array of placements) of another cell.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CellRef {
+    pub id: ItemId,
     pub cell: String,
     /// Instance name; only Magic has one.
     pub name: Option<String>,
     pub transform: Transform,
     pub array: ArraySpec,
+    /// As [`Shape::extras`].
+    #[serde(skip)]
+    pub extras: Option<Box<Extras>>,
 }
 
+/// Shapes and placements are each kept in the order of their ids.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Cell {
     pub name: String,
     pub shapes: Vec<Shape>,
     pub refs: Vec<CellRef>,
+    #[serde(skip)]
+    pub(crate) next_id: u32,
+    #[serde(skip)]
+    pub(crate) source: CellSource,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -277,13 +300,17 @@ pub struct Layout {
     /// Size of one database unit in micrometres.
     pub dbu_um: f64,
     pub layers: Vec<Layer>,
-    pub cells: Vec<Cell>,
+    /// Shared, so that a clone of the layout costs little and an edit copies only the cells it
+    /// touches ([`Layout::cell_mut`]).
+    pub cells: Vec<Arc<Cell>>,
     /// Problems that did not stop the reader, such as references to missing cells.
     pub warnings: Vec<String>,
     #[serde(skip)]
     pub(crate) layer_index: HashMap<Layer, LayerId>,
     #[serde(skip)]
-    pub(crate) cell_index: HashMap<String, usize>,
+    pub(crate) cell_index: Arc<HashMap<String, usize>>,
+    #[serde(skip)]
+    pub(crate) source: Option<Arc<LibrarySource>>,
 }
 
 /// Warnings kept per layout; a broken file can produce one per record.
@@ -302,20 +329,19 @@ impl Layout {
     }
 
     /// Add a cell. A second cell of the same name is merged into the first, as KLayout does.
-    pub(crate) fn add_cell(&mut self, mut cell: Cell) {
+    pub(crate) fn add_cell(&mut self, cell: Cell) {
         if let Some(existing) = self
             .cell_index
             .get(&cell.name)
             .and_then(|i| self.cells.get_mut(*i))
         {
-            existing.shapes.append(&mut cell.shapes);
-            existing.refs.append(&mut cell.refs);
-            let name = cell.name;
+            let name = cell.name.clone();
+            Arc::make_mut(existing).absorb(cell);
             self.warn(format!("cell `{name}` is defined more than once; merged"));
             return;
         }
-        self.cell_index.insert(cell.name.clone(), self.cells.len());
-        self.cells.push(cell);
+        Arc::make_mut(&mut self.cell_index).insert(cell.name.clone(), self.cells.len());
+        self.cells.push(Arc::new(cell));
     }
 
     pub(crate) fn warn(&mut self, message: String) {
@@ -333,7 +359,9 @@ impl Layout {
 
     #[must_use]
     pub fn cell(&self, name: &str) -> Option<&Cell> {
-        self.cell_position(name).and_then(|i| self.cells.get(i))
+        self.cell_position(name)
+            .and_then(|i| self.cells.get(i))
+            .map(Arc::as_ref)
     }
 
     #[must_use]
