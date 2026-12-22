@@ -2,9 +2,27 @@
 
 ## Active focus
 The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-plan.md),
-[ADR 0001](./adr/0001-layout-editor.md).
+[ADR 0001](./adr/0001-layout-editor.md). All slices are done, and the version is 0.2.0.
 
-## Last completed slice: 6, schematic and layout together (2026-12-22)
+**Next:** the owner tags `v0.2.0`; FerroSchem then names the tag in its `Cargo.toml` in place of the commit.
+
+## Last completed slice: 7, the release pass (2026-12-23)
+The gates of [editor-plan.md](./editor-plan.md):
+1. **No known way to lose or corrupt a file.** 1,647 real files open and save unchanged, compared in KLayout
+   (`scripts/roundtrip.sh`). New: `scripts/edit-files.sh [seed]` edits real files at random. What it saved reads back
+   the same, a command that failed changed nothing, and undo gives the file as it was: 1,638 files, 12 seeds,
+   737,000 commands. KLayout reads the edited files as FerroLayout does.
+   *Found and fixed:* FerroSchem saved over a layout that another program had changed since; both apps now ask,
+   also for work recovered after a crash.
+2. **A drawn layout passes DRC and LVS with the PDK's own decks:** `scripts/pdk-rules.sh`, for the three PDKs.
+3. **FerroSchem's full checks** pass on this version.
+4. **Tried on screen** in both desktop apps, and in the browser at desktop and phone size.
+
+- The user guide is [`docs/guide.md`](../docs/guide.md).
+- **Not tried:** Windows, Linux and a real phone. The `check` workflow is for Linux, but
+  it has not run on this version.
+
+## Slice 6, schematic and layout together (2026-12-22)
 - **The circuit of a cell** (`crates/ferrolayout/src/circuit/`) is worked out from its shapes and paired
   with a SPICE netlist by names, sizes and connections. It finds its way with or without labels, and in a
   layout that is not finished. It is for finding things while drawing; whether both agree is for LVS to say.
@@ -132,9 +150,6 @@ the next start.
   the widget, and fails when it finds no files.
 - FerroSchem builds on these crates without a change, and its layout tests pass (tried in a copy). It
   stays on `v0.1.1`.
-
-## Next: slice 7, the release pass
-See [editor-plan.md](./editor-plan.md).
 
 ## The viewer (2026-12-20)
 - Imported from FerroSchem (`ferro-eda/ferroschem`, branch `feat/ferrolayout-viewer`, commit

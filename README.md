@@ -54,11 +54,10 @@ cargo run --release --bin ferrolayout -- lvs inverter.gds inverter.spice
 cargo run --release --bin ferrolayout -- pex inverter.gds -o extracted.spice
 ```
 
-What comes next for the editor: [`plan/editor-plan.md`](plan/editor-plan.md).
+How to draw, wire and check a layout: [`docs/guide.md`](docs/guide.md). Plans: [`plan/editor-plan.md`](plan/editor-plan.md).
 
 ## Where it is going
-FerroLayout started as a fast read-only viewer and grows into a full physical layout editor for open
-silicon. Goals:
+FerroLayout started as a fast read-only viewer and is now a layout editor for open silicon. Goals:
 - Streaming load of large GDSII and OASIS files.
 - GPU-accelerated navigation on desktop and in the browser.
 - Layout and schematic as one with [FerroSchem](https://github.com/ferro-eda/ferroschem): a net or device

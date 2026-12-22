@@ -1,23 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The open layout: its editor, the file it belongs to, and what is shown with it.
 
-use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use ferrolayout::{LayerStyle, Marker, MarkerShape, place_markers};
 use ferrolayout_engine::Editor;
+use ferrolayout_verify::FileStamp;
 
 use crate::io::{AppError, load_layout_file};
+use crate::recovery::Left;
 use crate::save::save_gds;
-
-/// What a file looked like when it was last read or written here.
-pub type Stamp = (SystemTime, u64);
-
-pub fn stamp(path: &Path) -> Option<Stamp> {
-    let meta = fs::metadata(path).ok()?;
-    Some((meta.modified().ok()?, meta.len()))
-}
 
 pub struct Document {
     pub editor: Editor,
@@ -27,7 +19,8 @@ pub struct Document {
     pub marked_cell: String,
     /// The file it was read from or saved to; `None` for a new or recovered layout.
     pub path: Option<PathBuf>,
-    on_disk: Option<Stamp>,
+    /// The file as it was when it was last read or written here.
+    pub on_disk: Option<FileStamp>,
     /// Counts as changed although nothing was edited here, as a recovered layout does.
     unsaved: bool,
 }
@@ -36,7 +29,7 @@ impl Document {
     fn of(editor: Editor, path: Option<PathBuf>) -> Self {
         Self {
             marked_cell: editor.cell().to_owned(),
-            on_disk: path.as_deref().and_then(stamp),
+            on_disk: path.as_deref().and_then(FileStamp::of),
             editor,
             styles: Vec::new(),
             markers: Vec::new(),
@@ -52,18 +45,18 @@ impl Document {
 
     pub fn open(path: &Path) -> Result<Self, AppError> {
         // Before reading, so that a change made while reading is noticed when saving.
-        let before = stamp(path);
+        let before = FileStamp::of(path);
         let editor = Editor::new(load_layout_file(path)?, None)?;
         let mut doc = Self::of(editor, Some(path.to_path_buf()));
         doc.on_disk = before;
         Ok(doc)
     }
 
-    /// Unsaved work kept from an earlier run. It belongs to `original`, but is not in it.
-    pub fn recovered(kept: &Path, original: Option<PathBuf>) -> Result<Self, AppError> {
-        let mut doc = Self::open(kept)?;
-        doc.on_disk = original.as_deref().and_then(stamp);
-        doc.path = original;
+    /// Unsaved work kept from an earlier run. It belongs to its original file, but is not in it.
+    pub fn recovered(left: &Left) -> Result<Self, AppError> {
+        let mut doc = Self::open(&left.layout)?;
+        doc.on_disk = left.on_disk;
+        doc.path.clone_from(&left.original);
         doc.unsaved = true;
         Ok(doc)
     }
@@ -99,14 +92,14 @@ impl Document {
     /// Whether another program changed or removed the file since it was read or saved here.
     pub fn changed_on_disk(&self) -> bool {
         self.save_target()
-            .is_some_and(|p| self.on_disk.is_some() && stamp(&p) != self.on_disk)
+            .is_some_and(|p| self.on_disk.is_some() && FileStamp::of(&p) != self.on_disk)
     }
 
     pub fn save(&mut self, path: &Path) -> Result<(), AppError> {
         save_gds(&self.editor, path)?;
         self.editor.mark_saved();
         self.unsaved = false;
-        self.on_disk = stamp(path);
+        self.on_disk = FileStamp::of(path);
         self.path = Some(path.to_path_buf());
         Ok(())
     }
@@ -116,6 +109,7 @@ impl Document {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::fs;
 
     #[test]
     fn a_new_layout_is_saved_and_a_change_from_outside_is_noticed()
@@ -136,8 +130,13 @@ mod tests {
         // Recovered work is unsaved until it is saved to the file it came from.
         let kept = dir.join("kept.gds");
         doc.save(&kept)?;
-        let mut back = Document::recovered(&kept, Some(path.clone()))?;
+        let mut back = Document::recovered(&Left {
+            layout: kept,
+            original: Some(path.clone()),
+            on_disk: FileStamp::of(&dir),
+        })?;
         assert!(back.is_modified());
+        assert!(back.changed_on_disk(), "since the work was kept");
         assert_eq!(back.save_target(), Some(path.clone()));
         back.save(&path)?;
         assert!(!back.is_modified());

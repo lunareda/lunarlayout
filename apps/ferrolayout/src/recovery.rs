@@ -11,6 +11,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant, SystemTime};
 
 use ferrolayout_engine::Editor;
+use ferrolayout_verify::FileStamp;
 use serde::{Deserialize, Serialize};
 
 use crate::document::Document;
@@ -26,6 +27,9 @@ const MAX_NOTE_BYTES: u64 = 64 * 1024;
 #[derive(Debug, Serialize, Deserialize)]
 struct Note {
     original: Option<PathBuf>,
+    /// The original as this work knows it.
+    #[serde(default)]
+    on_disk: Option<FileStamp>,
     /// The window ended with this work unsaved: there is no need to wait for the note to grow old.
     #[serde(default)]
     ended: bool,
@@ -36,6 +40,7 @@ struct Note {
 pub struct Left {
     pub layout: PathBuf,
     pub original: Option<PathBuf>,
+    pub on_disk: Option<FileStamp>,
 }
 
 impl Left {
@@ -101,6 +106,7 @@ impl Recovery {
         };
         let note = Note {
             original: doc.path.clone(),
+            on_disk: doc.on_disk,
             ended: false,
         };
         let editor = changed.then(|| doc.editor.clone());
@@ -124,6 +130,7 @@ impl Recovery {
         }
         let note = Note {
             original: doc.path.clone(),
+            on_disk: doc.on_disk,
             ended,
         };
         if let Some(file) = self.file()
@@ -143,8 +150,12 @@ impl Recovery {
         if self.kept.take().is_some()
             && let Some(layout) = self.file()
         {
-            let original = None;
-            Left { layout, original }.discard();
+            Left {
+                layout,
+                original: None,
+                on_disk: None,
+            }
+            .discard();
         }
     }
 
@@ -170,6 +181,7 @@ impl Recovery {
                 Some(Left {
                     layout,
                     original: note.original,
+                    on_disk: note.on_disk,
                 })
             })
             .collect()
@@ -220,7 +232,7 @@ mod tests {
         let [one] = left.as_slice() else {
             return Err(format!("{left:?}").into());
         };
-        let back = Document::recovered(&one.layout, one.original.clone())?;
+        let back = Document::recovered(one)?;
         assert_eq!(back.editor.open_cell().map(|c| c.shapes.len()), Some(1));
         one.discard();
         assert!(recovery.left().is_empty());

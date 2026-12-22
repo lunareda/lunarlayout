@@ -15,8 +15,7 @@ use super::run::{Check, Report, Settings, Subject, run};
 use crate::io::AppError;
 use crate::save::write_file;
 
-pub const USAGE: &str = "\
-  ferrolayout drc <layout> [--tool klayout|magic] [--deck FILE]
+pub const USAGE: &str = "  ferrolayout drc <layout> [--tool klayout|magic] [--deck FILE]
   ferrolayout lvs <layout> <netlist.spice> [--tool netgen|klayout] [--netlist-cell NAME]
                   [--include FILE] [--black-box CELL]
   ferrolayout pex <layout> [-o out.spice] [--resistance]

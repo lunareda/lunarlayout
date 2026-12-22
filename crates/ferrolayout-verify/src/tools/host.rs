@@ -2,6 +2,7 @@
 //! What a verification run needs from the machine it runs on.
 
 use std::collections::BTreeMap;
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
@@ -98,6 +99,13 @@ impl ToolOutput {
     }
 }
 
+/// What a file looked like when it was last read or written: another one means that it was changed since.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileStamp {
+    pub modified: SystemTime,
+    pub bytes: u64,
+}
+
 /// Access to files and layout tools. Apps and command lines use [`crate::NativeToolHost`].
 pub trait ToolHost: Send + Sync + std::fmt::Debug {
     /// Read a file of at most `max` bytes.
@@ -105,6 +113,11 @@ pub trait ToolHost: Send + Sync + std::fmt::Debug {
     /// # Errors
     /// [`VerifyError::File`] or [`VerifyError::LimitExceeded`].
     fn read_file(&self, path: &str, max: usize) -> Result<Vec<u8>, VerifyError>;
+
+    /// The time and size of a file now; `None` when there is none, or nothing here can tell.
+    fn stamp(&self, _path: &str) -> Option<FileStamp> {
+        None
+    }
 
     /// The absolute form of an existing path, or `None`.
     fn resolve(&self, path: &str) -> Option<String>;

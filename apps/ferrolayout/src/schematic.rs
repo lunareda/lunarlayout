@@ -10,8 +10,8 @@ use egui::{Button, Label, Ui};
 use ferrolayout::circuit::Picked;
 use ferrolayout_egui::{Click, LayoutViewState, Mark, NoopControlSink, Object, schematic_list};
 use ferrolayout_engine::Editor;
+use ferrolayout_verify::FileStamp;
 
-use crate::document::{Stamp, stamp};
 use crate::io::load_netlist_file;
 
 /// How often the file is looked at.
@@ -24,7 +24,7 @@ pub struct Schematic {
     pub notice: Option<String>,
     /// The file read last, and what it looked like then.
     file: String,
-    stamp: Option<Stamp>,
+    stamp: Option<FileStamp>,
     looked: Option<Instant>,
     text: Option<Arc<str>>,
     error: Option<String>,
@@ -36,7 +36,7 @@ impl Schematic {
         let due = self.looked.is_none_or(|t| t.elapsed() >= LOOK);
         if file != self.file || (due && !file.is_empty()) {
             self.looked = Some(Instant::now());
-            let now = stamp(Path::new(file));
+            let now = FileStamp::of(Path::new(file));
             if file != self.file || now != self.stamp {
                 (self.text, self.error) = match file {
                     "" => (None, None),

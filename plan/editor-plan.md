@@ -17,9 +17,9 @@ passes its checks. The hours are estimates, corrected in [STATUS.md](./STATUS.md
 | 4 | **Checks.** `ferrolayout-verify` moved over; DRC, LVS and extraction in both apps; results on the canvas | The same reports in both apps | Done |
 | 5 | **Live DRC** for width, spacing, enclosure and area on sky130A, gf180mcu and ihp-sg13g2 | No finding that the PDK's deck does not share on the test cells; known gaps listed | Done |
 | 6 | **Schematic and layout together.** Cross-probing by net and device; place the devices of a schematic | Pick a net on one side, see it on the other | Done |
-| 7 | **Release pass.** Desktop on three systems, web, phone; docs; tag `v0.2.0`; switch FerroSchem | Gates below | 2-3 |
+| 7 | **Release pass.** Desktop on three systems, web, phone; docs; tag `v0.2.0`; switch FerroSchem | Gates below | Done, except the tag and the machines below |
 
-The open slice is about 2 to 3 agent hours. What takes days is the people's part, so it starts early:
+What is left is the people's part:
 
 - **The owner tries each slice** when it is ready, from slice 2 on. Using the editor for real layout
   work finds what tests do not, and its findings go before the next slice.

@@ -142,7 +142,7 @@ impl FerroLayoutApp {
                 }
             }
             Next::Recover(left) => {
-                if self.show(Document::recovered(&left.layout, left.original.clone())) {
+                if self.show(Document::recovered(&left)) {
                     // Kept again as this window's own work before the old copy goes.
                     self.recovery.keep_now(self.doc.as_ref(), false);
                     left.discard();

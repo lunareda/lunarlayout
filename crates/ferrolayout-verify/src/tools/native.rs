@@ -12,7 +12,9 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::VerifyError;
-use crate::host::{LOG_CUT, MAX_TIMEOUT_MS, RUN_DIR, Tool, ToolHost, ToolOutput, ToolRequest};
+use crate::host::{
+    FileStamp, LOG_CUT, MAX_TIMEOUT_MS, RUN_DIR, Tool, ToolHost, ToolOutput, ToolRequest,
+};
 use crate::lookup::SystemLookup;
 
 /// Log text kept from the start and from the end of each stream.
@@ -31,6 +33,18 @@ pub trait ToolLookup: Send + Sync + std::fmt::Debug {
 
     /// An environment variable, such as `PDK_ROOT`.
     fn var(&self, name: &str) -> Option<String>;
+}
+
+impl FileStamp {
+    /// What the file looks like now; `None` when there is none.
+    #[must_use]
+    pub fn of(path: &Path) -> Option<Self> {
+        let meta = fs::metadata(path).ok()?;
+        Some(Self {
+            modified: meta.modified().ok()?,
+            bytes: meta.len(),
+        })
+    }
 }
 
 /// [`ToolHost`] for desktop and command line.
@@ -90,6 +104,10 @@ impl ToolHost for NativeToolHost {
                 reason: e.to_string(),
             },
         })
+    }
+
+    fn stamp(&self, path: &str) -> Option<FileStamp> {
+        FileStamp::of(Path::new(path))
     }
 
     fn resolve(&self, path: &str) -> Option<String> {
