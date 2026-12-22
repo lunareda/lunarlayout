@@ -79,11 +79,8 @@ impl<'a> LayoutView<'a> {
             .layout
             .cell_position(self.cell)
             .and_then(|i| self.hierarchy.bbox(i));
-        if (state.fit_pending || state.scale <= 0.0)
-            && let Some(b) = whole
-        {
-            state.fit_to(b, rect, 1.05);
-            state.fit_pending = false;
+        if let Some(whole) = whole {
+            state.follow_fit(whole, rect);
         }
         if let Some([x0, y0, x1, y1]) = state.pending_um.take() {
             let to_dbu = 1.0 / self.layout.dbu_um.max(f64::MIN_POSITIVE);

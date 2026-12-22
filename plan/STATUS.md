@@ -15,6 +15,8 @@
 - `apps/ferrolayout`: the desktop viewer (FerroLayout mark as window icon and in the toolbar) and
   the `inspect` and `render` commands.
 - Tag `v0.1.0`: the first one FerroSchem depends on.
+- Tag `v0.1.1` (2026-12-22): a view that shows the whole cell fits it again when its space changes,
+  as when a panel docks beside it; a view the user moved or zoomed stays as it is.
 
 ## Next
 - 2.5D and 3D views (FerroSchem's visual plan items G1 and G2), after the first release.

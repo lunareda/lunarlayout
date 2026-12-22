@@ -86,6 +86,14 @@ struct Cache {
     truncated: bool,
 }
 
+/// The view as a fit of the whole cell left it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Fitted {
+    center: (f64, f64),
+    scale: f64,
+    size: Vec2,
+}
+
 /// What a view keeps between frames.
 #[derive(Debug, Clone, Default)]
 pub struct LayoutViewState {
@@ -95,6 +103,8 @@ pub struct LayoutViewState {
     /// Pixels per database unit; 0 until the view is first fitted.
     scale: f64,
     fit_pending: bool,
+    /// Where the last fit of the whole cell left the view, and in what size.
+    fitted: Option<Fitted>,
     cache: Option<Cache>,
     /// Layers not drawn.
     pub hidden: HashSet<LayerId>,
@@ -264,6 +274,23 @@ impl LayoutViewState {
         self.pending_um = pending;
     }
 
+    /// Show the `whole` cell when that was asked for, and again when the size of the view changes
+    /// while it still shows the whole cell. A view the user has moved or zoomed stays as it is.
+    fn follow_fit(&mut self, whole: BBox, rect: Rect) {
+        let resized = self.fitted.is_some_and(|fitted| {
+            fitted.size != rect.size() && fitted.center == self.center && fitted.scale == self.scale
+        });
+        if self.fit_pending || self.scale <= 0.0 || resized {
+            self.fit_to(whole, rect, 1.05);
+            self.fit_pending = false;
+            self.fitted = Some(Fitted {
+                center: self.center,
+                scale: self.scale,
+                size: rect.size(),
+            });
+        }
+    }
+
     fn fit_to(&mut self, b: BBox, rect: Rect, margin: f64) {
         let w = b.width().max(1.0);
         let h = b.height().max(1.0);
@@ -384,6 +411,29 @@ mod tests {
         assert!((corner.y - 0.0).abs() < 1e-3);
         let back = state.to_layout(rect, corner);
         assert!((back.0 - 0.0).abs() < 1e-6 && (back.1 - 1000.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_fitted_view_follows_its_size_until_the_user_moves_it() {
+        let mut state = LayoutViewState::new();
+        let whole = BBox {
+            x0: 0.0,
+            y0: 0.0,
+            x1: 1000.0,
+            y1: 1000.0,
+        };
+        let sized = |w, h| Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
+        state.follow_fit(whole, sized(400.0, 400.0));
+        // A panel docks below, then goes away again.
+        for rect in [sized(400.0, 150.0), sized(400.0, 400.0)] {
+            state.follow_fit(whole, rect);
+            let view = state.visible(rect);
+            assert!(view.y0 <= 0.0 && view.y1 >= 1000.0, "{rect:?}");
+        }
+        state.zoom_by(3.0);
+        let zoomed = state.scale;
+        state.follow_fit(whole, sized(400.0, 150.0));
+        assert!((state.scale - zoomed).abs() < 1e-12, "the zoom is kept");
     }
 
     #[test]
