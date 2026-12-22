@@ -189,6 +189,37 @@ fn a_cell_is_drawn_and_changed_with_the_mouse() -> Result {
     Ok(())
 }
 
+#[test]
+fn errors_are_marked_while_drawing_until_they_are_gone() -> Result {
+    let mut s = Screen::new()?;
+    s.editor
+        .execute("layout.tech.set", &json!({ "pdk": "sky130A" }))?;
+    let draw = |s: &mut Screen, x0: f64, x1: f64| -> Result {
+        let params = json!({ "layer": "68/20", "rect": [x0, 1.0, x1, 5.0] });
+        s.editor.execute("layout.shape.add", &params)?;
+        for _ in 0..200 {
+            s.frame(vec![])?;
+            if s.view.live.is_done() {
+                return Ok(());
+            }
+        }
+        Err("the check does not end".into())
+    };
+    draw(&mut s, 1.0, 2.0)?;
+    assert_eq!(s.view.live.findings(), []);
+    draw(&mut s, 2.1, 3.0)?;
+    let rules: Vec<&str> = s.view.live.findings().iter().map(|f| f.rule).collect();
+    assert_eq!(rules, ["m1.2"]);
+    // Closing the gap is one way out.
+    draw(&mut s, 1.9, 2.2)?;
+    assert_eq!(s.view.live.findings(), []);
+    s.key(Key::Z, Modifiers::COMMAND)?;
+    s.view.live.on = false;
+    s.frame(vec![])?;
+    assert_eq!(s.view.live.findings(), []);
+    Ok(())
+}
+
 /// Looking at a layout and changing it are two ways to use one view.
 #[test]
 fn the_view_stays_when_the_tools_are_put_away() -> Result {

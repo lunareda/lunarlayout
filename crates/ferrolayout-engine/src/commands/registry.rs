@@ -405,6 +405,15 @@ pub fn catalog() -> Vec<CommandMeta> {
             object(&[], json!({})),
         ),
         meta(
+            "layout.check",
+            "Live DRC",
+            false,
+            object(
+                &[],
+                json!({ "box": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4, "description": "[x0, y0, x1, y1] to check; the whole open cell when left out. Finds breaches of the main width, spacing, area and enclosure rules; the PDK's own deck finds more" } }),
+            ),
+        ),
+        meta(
             "layout.tech.set",
             "Set PDK",
             false,

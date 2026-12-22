@@ -17,7 +17,7 @@ type Gds = (i32, i32);
 /// Most columns or rows of cuts in one via.
 const MAX_CUTS: f64 = 1000.0;
 
-fn profile(work: &Work) -> Result<&'static Profile, EditError> {
+pub(super) fn profile(work: &Work) -> Result<&'static Profile, EditError> {
     work.tech
         .ok_or_else(|| invalid("no PDK is set for this layout; choose one with `layout.tech.set`"))
 }

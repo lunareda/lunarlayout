@@ -8,6 +8,7 @@ use ferrolayout_engine::{Editor, layer_key};
 use serde_json::{Value, json};
 
 use super::super::LayoutViewState;
+use super::super::live::live_tools;
 use super::{Angles, EditTool, wire};
 use crate::chrome::ControlSink;
 use crate::controls::wrapped_list;
@@ -192,6 +193,7 @@ fn tool_settings(
         .checkbox(&mut state.edit.snap, "Snap")
         .on_hover_text("Jump to corners and edges near the pointer");
     sink.register_rect("layout.snap", r.rect);
+    live_tools(ui, editor, state, sink);
     let mut um = grid;
     let r = ui
         .add(

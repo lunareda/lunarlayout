@@ -7,6 +7,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 : "${PDK_ROOT:?set it to the folder of the PDKs}"
+. scripts/klayout-deck.sh
 cargo build --quiet --release --bin ferrolayout
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -17,22 +18,8 @@ in_magic() { # name, PDK, cell
 }
 
 in_klayout() { # name, PDK, cell
-  decks="$PDK_ROOT/$2/libs.tech/klayout"
-  case $2 in
-    sky130*) deck="$decks/drc/sky130A_mr.drc"; set -- "$@" -rd feol=true -rd beol=true -rd offgrid=true ;;
-    ihp*) deck="$decks/tech/drc/ihp-sg13g2.drc" ;;
-    gf180*)
-      # The deck is written for Ruby 3, and KLayout may have an older one: spell out the short methods.
-      cp -R "$decks/tech/drc" "$work/$1.deck"
-      for file in "$work/$1.deck"/*.rb; do
-        sed -E 's/^( *)def ([A-Za-z_.?!]+(\([^)]*\))?) = (.+)$/\1def \2; \4; end/' "$file" > "$work/$1.rb"
-        cp "$work/$1.rb" "$file"
-      done
-      deck="$work/$1.deck/gf180mcu.drc"; set -- "$@" -rd variant=D ;;
-  esac
-  name=$1 cell=$3; shift 3
-  klayout -b -r "$deck" -rd input="$work/$name.gds" -rd report="$work/$name.lyrdb" -rd topcell="$cell" "$@"
-  klayout -b -r scripts/drc-errors.rb -rd report="$work/$name.lyrdb"
+  run_deck "$@"
+  klayout -b -r scripts/drc-errors.rb -rd report="$work/$1.lyrdb"
 }
 
 check() { # name, PDK, edits, cell

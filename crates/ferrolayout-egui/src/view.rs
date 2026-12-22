@@ -9,6 +9,7 @@
 mod analysis;
 mod edit;
 mod input;
+mod live;
 mod paint;
 mod show;
 
@@ -17,6 +18,7 @@ pub use edit::{
     Angles, EditState, EditTool, LayoutCommand, Placing, ViaChoice, cell_tools, edit_tools,
     item_panel,
 };
+pub use live::LiveDrc;
 
 use std::collections::{HashMap, HashSet};
 
@@ -181,6 +183,8 @@ pub struct LayoutViewState {
     places: HashMap<String, ((f64, f64), f64)>,
     /// Editing tools, for a view of an [`Editor`].
     pub edit: EditState,
+    /// Rules checked while drawing, for a view of an [`Editor`] with its tools out.
+    pub live: LiveDrc,
 }
 
 impl LayoutViewState {
@@ -294,6 +298,7 @@ impl LayoutViewState {
         let (mode, mode_chosen) = (self.mode, self.mode_chosen);
         let show_gates = self.analysis.show_gates;
         let edit = self.edit.for_another_layout();
+        let live = self.live.for_another_layout();
         *self = Self {
             show_markers,
             show_grid,
@@ -307,6 +312,7 @@ impl LayoutViewState {
                 ..AnalysisState::default()
             },
             edit,
+            live,
             ..Self::default()
         };
     }
@@ -342,6 +348,7 @@ impl LayoutViewState {
         self.ruler.draft_start = None;
         self.analysis.cancel();
         self.edit.drop_work();
+        self.live = self.live.for_another_layout();
     }
 
     /// Show the `whole` cell when that was asked for, and again when the size of the view changes

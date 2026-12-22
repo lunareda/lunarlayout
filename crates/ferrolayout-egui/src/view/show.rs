@@ -205,6 +205,14 @@ impl<'a> LayoutView<'a> {
         }
         let info = self.paint_analysis(&painter, rect, state, response.hover_pos());
         let info = self.paint_edit(&painter, rect, state).or(info);
+        if let Some(editor) = self.editor
+            && state.live.advance(editor, state.visible(rect))
+        {
+            ui.ctx().request_repaint();
+        }
+        let info = self
+            .paint_live(&painter, rect, state, response.hover_pos())
+            .or(info);
         if state.show_markers {
             self.paint_markers(&painter, rect, state);
         }

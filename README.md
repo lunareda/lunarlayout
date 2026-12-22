@@ -8,7 +8,7 @@ Part of the FerroEDA suite alongside FerroSchem and FerroWave.
 
 ## Workspace layout
 - `crates/ferrolayout` — core layout model, bounded readers, GDSII writer, cell hierarchy, display list,
-  spatial index / hit-testing / snapping, and headless SVG/PNG export (`wasm32`-clean).
+  spatial index / hit-testing / snapping, live DRC, and headless SVG/PNG export (`wasm32`-clean).
 - `crates/ferrolayout-engine` — editing: one command registry with selection, undo and batches, for
   the canvas, scripts and agents alike (`wasm32`-clean).
 - `crates/ferrolayout-verify` — DRC, LVS and extraction through Magic, KLayout and Netgen with the PDKs' own
@@ -39,6 +39,10 @@ cargo run --release --bin ferrolayout -- exec --commands edits.json -o new.gds
 cargo run --release --bin ferrolayout -- exec --pdk sky130A \
   --commands examples/inverter-sky130A.json -o inverter.gds
 
+# The main width, spacing, area and enclosure rules, as the app checks them while one draws
+echo '[{"id":"layout.check"}]' > check.json
+cargo run --release --bin ferrolayout -- exec inverter.gds --commands check.json
+
 # Checks with the PDK's own rules; Magic, KLayout and Netgen must be installed, and $PDK_ROOT set
 cargo run --release --bin ferrolayout -- drc inverter.gds
 cargo run --release --bin ferrolayout -- lvs inverter.gds inverter.spice
@@ -50,7 +54,6 @@ What comes next for the editor: [`plan/editor-plan.md`](plan/editor-plan.md).
 ## Where it is going
 FerroLayout started as a fast read-only viewer and grows into a full physical layout editor for open
 silicon. Goals:
-- Interactive design-rule feedback while drawing, on spatial indexing in safe Rust.
 - Streaming load of large GDSII and OASIS files.
 - GPU-accelerated navigation on desktop and in the browser.
 - Cross-probing with [FerroSchem](https://github.com/ferro-eda/ferroschem): pick a net, pin or

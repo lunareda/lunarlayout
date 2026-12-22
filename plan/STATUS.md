@@ -4,7 +4,34 @@
 The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-plan.md),
 [ADR 0001](./adr/0001-layout-editor.md).
 
-## Last completed slice: 4, checks (2026-12-22)
+## Last completed slice: 5, live DRC (2026-12-22)
+- **Rules checked while drawing** (`crates/ferrolayout/src/drc/`): width, spacing and notches, area,
+  area of holes, cut size, and enclosure, with the rule names of the decks, for sky130A, gf180mcuD and
+  ihp-sg13g2. The rules have a table of their own (`drc/rules.rs`): those for drawing (`tech/rules.rs`)
+  are stricter in places, and a test keeps them at least as strict.
+- **In the widget**, so in both apps: the part in view is checked after every edit, some rules a frame,
+  so that drawing does not wait. Errors are marked on the drawing; the switch "Live DRC" and the count
+  beside it are in the editing toolbar, and a click on the count goes to the next error.
+- **`layout.check`** gives the same findings for a whole cell or a box, for scripts and agents.
+- **Compared with the PDKs' decks:** `scripts/live-drc.sh [seed]` damages library cells and vias of all
+  metals at random and runs both. Everything live DRC reports is in the deck's report too, with one
+  exception: IHP's deck says nothing of a via that lies partly or wholly beside its metal, and live
+  DRC marks it. In the eight foundry libraries as they are, it marks a few cells (pads,
+  taps, a fill cell); the five of them compared with the decks have the same errors there.
+- Tried on screen with the local agent in both desktop apps, and in the browser at desktop and phone
+  size, where it needs no bridge. That led to: rules broken at the same place are all named.
+
+Left to the full DRC:
+- *All three:* wells apart from sky130's, implants, gates, distances between different layers, density,
+  antennas, latch-up, shapes off the grid, devices and memory cells.
+- *sky130A:* wider spacing beside wide metal (`m1.3ab` and the like), taps, a contact not covered by li1.
+- *gf180mcuD:* rules of the 5 V and 6 V devices (it checks those of 3.3 V, which ask for less), arrays of
+  4x4 cuts and more, line ends (`CO.6a`), wide metal, and other metal options than D's.
+- *ihp-sg13g2:* wide metal and long parallel runs (`M1.e`, `M1.f`), slanted wires, arrays of cuts, and
+  distances between gates and active areas (`Gat.d`).
+- With more than 30,000 shapes in and around the view it asks to zoom in.
+
+## Slice 4, checks (2026-12-22)
 - **`ferrolayout-verify`** is FerroSchem's `crates/verify`, moved here: DRC with Magic or KLayout, LVS
   with Magic and Netgen or KLayout, extraction with Magic. FerroSchem uses it from here now. The app
   that hosts it says where the programs are (`ToolLookup`); `SystemLookup` finds them, and the PDKs, in

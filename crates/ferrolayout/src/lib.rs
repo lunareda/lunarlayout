@@ -18,6 +18,7 @@
 //! - [`net`], [`devices`], [`section`]: tracing a net, finding transistor gates, and cutting a
 //!   cross-section, all over a [`DisplayList`].
 //! - [`region`]: union, cut and intersection of areas, and growing them.
+//! - [`drc`]: width, spacing, area and enclosure checked while drawing.
 //! - [`tech`]: what each layer is ([`TechMap`]): role, stack height, and what joins what.
 //!
 //! Every file is treated as hostile: sizes and counts are checked, hierarchies are walked without
@@ -34,6 +35,7 @@
 use thiserror::Error;
 
 // The folders are private; every module keeps its public path through these re-exports.
+pub mod drc;
 pub mod edit;
 mod gdsii;
 pub mod model;

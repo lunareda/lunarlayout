@@ -3,6 +3,7 @@
 
 mod align;
 mod cells;
+mod check;
 mod items;
 mod region;
 mod registry;
@@ -71,6 +72,7 @@ pub(crate) fn apply(work: &mut Work, id: &str, params: &Value) -> Result<Value, 
         "layout.via.add" => route::add_via(work, params),
         "layout.wire.add" => route::add_wire(work, params),
         "layout.tech.info" => Ok(route::info(work)),
+        "layout.check" => check::check(work, params),
         "layout.edit.layer" => transform::set_layer(work, params),
         other => Err(EditError::UnknownCommand(other.to_owned())),
     }
