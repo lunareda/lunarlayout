@@ -17,7 +17,7 @@ passes its checks. The hours are estimates, corrected in [STATUS.md](./STATUS.md
 | 4 | **Checks.** `ferrolayout-verify` moved over; DRC, LVS and extraction in both apps; results on the canvas | The same reports in both apps | Done |
 | 5 | **Live DRC** for width, spacing, enclosure and area on sky130A, gf180mcu and ihp-sg13g2 | No finding that the PDK's deck does not share on the test cells; known gaps listed | Done |
 | 6 | **Schematic and layout together.** Cross-probing by net and device; place the devices of a schematic | Pick a net on one side, see it on the other | Done |
-| 7 | **Release pass.** Desktop on three systems, web, phone; docs; tag `v0.2.0`; switch FerroSchem | Gates below | Done, except the tag and the machines below |
+| 7 | **Release pass.** Desktop on three systems, web, phone; docs; tag `v0.2.0`; switch FerroSchem | Gates below | Done, except the machines below |
 
 What is left is the people's part:
 

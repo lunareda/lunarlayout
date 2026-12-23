@@ -4,7 +4,7 @@
 The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-plan.md),
 [ADR 0001](./adr/0001-layout-editor.md). All slices are done, and the version is 0.2.0.
 
-**Next:** the owner tags `v0.2.0`; FerroSchem then names the tag in its `Cargo.toml` in place of the commit.
+Tagged `v0.2.0` on 2026-12-23; FerroSchem is pinned to that tag.
 
 ## Last completed slice: 7, the release pass (2026-12-23)
 The gates of [editor-plan.md](./editor-plan.md):
