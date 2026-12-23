@@ -52,6 +52,8 @@ pub struct FerroLayoutApp {
     left: Vec<Left>,
     pub checks: Checks,
     schematic: Schematic,
+    #[cfg(target_os = "macos")]
+    menu: Option<crate::mac_menu::MacMenu>,
 }
 
 impl FerroLayoutApp {
@@ -81,6 +83,8 @@ impl FerroLayoutApp {
             recovery,
             checks,
             schematic: Schematic::default(),
+            #[cfg(target_os = "macos")]
+            menu: None,
         };
         if let Some(path) = initial_layout {
             app.show(Document::open(&path));
@@ -92,6 +96,40 @@ impl FerroLayoutApp {
             app.open_lyrdb(path);
         }
         app
+    }
+
+    /// Take over the system's menu bar, for its Quit. Without that, quitting there does not ask, and
+    /// unsaved work is offered at the next start.
+    #[cfg(target_os = "macos")]
+    pub fn install_menu(&mut self, ctx: &egui::Context) {
+        match crate::mac_menu::MacMenu::install(ctx) {
+            Ok(menu) => self.menu = Some(menu),
+            Err(e) => eprintln!("ferrolayout: menu bar: {e}"),
+        }
+    }
+
+    /// Ask before quitting with unsaved work, whether the window is closed or Quit was chosen.
+    fn hold_quit(&mut self, ctx: &egui::Context) {
+        if self.closing {
+            return;
+        }
+        let closed = ctx.input(|i| i.viewport().close_requested());
+        #[cfg(target_os = "macos")]
+        let chosen = self
+            .menu
+            .as_ref()
+            .is_some_and(crate::mac_menu::MacMenu::quit_chosen);
+        #[cfg(not(target_os = "macos"))]
+        let chosen = false;
+        if closed {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+        }
+        if closed || chosen {
+            // The question is in the window, which may be minimized.
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(ViewportCommand::Focus);
+            self.request(ctx, Next::Quit);
+        }
     }
 
     /// Show another layout in place of this one, or say why it cannot be opened.
@@ -492,10 +530,7 @@ impl eframe::App for FerroLayoutApp {
             ctx.set_visuals(egui::Visuals::light());
         }
         let unsaved = self.doc.as_ref().is_some_and(Document::is_modified);
-        if ctx.input(|i| i.viewport().close_requested()) && !self.closing && unsaved {
-            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            self.ask = Some(Ask::Unsaved(Next::Quit));
-        }
+        self.hold_quit(ctx);
         if self.ask.is_none() {
             self.handle_dropped_files(ctx);
             self.file_keys(ctx);
@@ -569,7 +604,8 @@ impl eframe::App for FerroLayoutApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        // Quitting from the system's menu does not ask about unsaved work; it is offered again.
+        // The Dock's Quit, logging out and shutting down do not ask about unsaved work; it is
+        // offered again.
         if self.closing {
             self.recovery.clear();
         } else {

@@ -6,6 +6,13 @@ The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-pl
 
 Tagged `v0.2.0` on 2026-12-23; FerroSchem is pinned to that tag.
 
+## Since `v0.2.0` (2026-12-23), not tagged yet
+- **Quit and Cmd+Q ask about unsaved work,** as closing the window does. The app has a Mac menu of its own for
+  that (`apps/ferrolayout/src/mac_menu.rs`, with `muda`). Don't Save gives the work up for good.
+- *Known limit:* the Dock's Quit, logging out and shutting down do not ask, because catching them needs `unsafe`
+  code. The work is kept then, and offered at the next start.
+- Only the app changed, not the crates that FerroSchem uses.
+
 ## Last completed slice: 7, the release pass (2026-12-23)
 The gates of [editor-plan.md](./editor-plan.md):
 1. **No known way to lose or corrupt a file.** 1,647 real files open and save unchanged, compared in KLayout
@@ -130,8 +137,7 @@ piece shorter than its width can differ from KLayout by a few nanometres at that
 
 Known limits: a double-click opens the cell itself, not in place among its surroundings; no paste from
 one cell into another; a turned label keeps its own direction; `.mag` layouts are only viewed, because
-their layers have no GDSII numbers; quitting from the macOS menu does not ask, the work is offered at
-the next start.
+their layers have no GDSII numbers.
 
 ## Slice 1, the safe core (2026-12-22)
 - **Saving loses nothing.** `write_gds` puts back what the model has no field for: properties, label

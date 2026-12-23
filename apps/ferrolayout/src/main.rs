@@ -15,6 +15,8 @@ mod brand;
 mod checks;
 mod document;
 mod io;
+#[cfg(target_os = "macos")]
+mod mac_menu;
 mod recovery;
 mod save;
 mod schematic;
@@ -241,6 +243,8 @@ fn run_gui(args: &[String]) -> Result<(), AppError> {
             if let Some(path) = netlist {
                 app.compare_with(&path);
             }
+            #[cfg(target_os = "macos")]
+            app.install_menu(&cc.egui_ctx);
             Ok(Box::new(app))
         }),
     )

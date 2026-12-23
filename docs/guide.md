@@ -63,8 +63,12 @@ Run the full DRC and LVS before you send a layout anywhere.
 - Layouts are saved as GDSII (`.gds`, `.gds.gz`). What FerroLayout does not know in a file is kept.
 - Magic layouts (`.mag`) are only read: their layers have no GDSII numbers.
 - Save asks first when another program changed the file since you opened it.
-- On the desktop, unsaved work is offered again after a crash. In the browser, saving is a download;
-  closing the page asks first, but unsaved layouts are not kept.
+- Closing the window and quitting ask about unsaved work. On a Mac, the Dock's Quit, logging out and shutting
+  down do not ask; the work is offered again at the next start, as after a crash.
+- In the browser (inside FerroSchem), saving is a download. Unsaved layouts are kept in the browser and come
+  back at the next visit, without their undo history. Choose the PDK again if the layout has only a few
+  layers. FerroSchem says so when it cannot keep one, because
+  it is above 16 MiB or the browser stores nothing. Save that one before you close the page.
 
 ## Without a window
 Every edit is a command, for scripts and agents: see `ferrolayout --help`, and `layout.commands` for the list.
