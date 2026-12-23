@@ -34,8 +34,13 @@ impl LayoutView<'_> {
             // The editor has its own selection, of whole items of the open cell.
             state.selected = None;
         }
+        // Devices can be placed from the list of the schematic also with the tools put away.
+        if let Some(editor) = self.source {
+            state.edit.go_on_placing(editor);
+        }
         if let Some(editor) = self.editor {
             state.edit.follow_width(editor);
+            state.edit.follow_device(editor);
             state.edit.via.check(editor);
         }
     }
@@ -269,7 +274,7 @@ impl LayoutView<'_> {
                 .open_cell()
                 .and_then(|cell| found.iter().find_map(|id| cell.cell_ref(*id)));
             match placed.filter(|r| editor.layout().cell(&r.cell).is_some()) {
-                Some(r) => state.edit.descend(editor.cell(), &r.cell),
+                Some(r) => state.descend(editor, r, Some(at)),
                 None if found.is_empty() => state.fit_pending = true,
                 None => {}
             }
@@ -309,7 +314,11 @@ impl LayoutView<'_> {
         // Said at the first click, not after a whole wire was drawn for nothing.
         let edit = &mut state.edit;
         let any_layer = match edit.tool {
-            EditTool::Select | EditTool::Via | EditTool::Place => true,
+            EditTool::Select
+            | EditTool::Via
+            | EditTool::Device
+            | EditTool::Place
+            | EditTool::Paste => true,
             EditTool::Erase => edit.erase_all,
             _ => false,
         };
@@ -352,8 +361,15 @@ impl LayoutView<'_> {
                 };
                 self.add_shape(state, &text);
             }
-            EditTool::Place => {
-                let mut params = match state.edit.place_from(editor) {
+            EditTool::Paste => state.paste_at(at, self.layout.dbu_um),
+            tool @ (EditTool::Device | EditTool::Place) => {
+                let device = tool == EditTool::Device;
+                let params = if device {
+                    state.edit.device_params()
+                } else {
+                    state.edit.place_from(editor)
+                };
+                let mut params = match params {
                     Ok(params) => params,
                     Err(why) => {
                         state.edit.notice = Some(why);
@@ -366,7 +382,12 @@ impl LayoutView<'_> {
                 params["angle"] = json!(f64::from(place.turns % 4) * 90.0);
                 params["mirror"] = json!(place.mirror);
                 params["select"] = json!(true);
-                state.edit.push("layout.instance.add", params);
+                let id = if device {
+                    "layout.device.add"
+                } else {
+                    "layout.instance.add"
+                };
+                state.edit.push(id, params);
             }
         }
     }
@@ -470,6 +491,12 @@ impl LayoutView<'_> {
         if any && take(Modifiers::COMMAND, Key::D) {
             state.duplicate(editor);
         }
+        if take(with_shift, Key::G) {
+            state.take_apart(editor);
+        } else if any && take(Modifiers::COMMAND, Key::G) {
+            state.edit.push("layout.cell.group", Value::Null);
+        }
+        state.follow_clipboard(ui, editor);
         let (shift, other) = ui.input(|i| {
             let m = i.modifiers;
             (m.shift, m.command || m.ctrl || m.alt)
@@ -487,6 +514,7 @@ impl LayoutView<'_> {
             (Key::O, EditTool::Polygon),
             (Key::P, EditTool::Path),
             (Key::T, EditTool::Label),
+            (Key::S, EditTool::Device),
             (Key::I, EditTool::Place),
         ] {
             if pressed(key) {
@@ -545,26 +573,29 @@ impl LayoutViewState {
         if self.edit.tool == EditTool::Via {
             // Half a turn or a mirror leaves a via as it was.
             self.edit.via.upright ^= mirror.is_none();
-        } else if self.edit.tool == EditTool::Place {
-            let place = &mut self.edit.place;
-            match mirror {
-                // Swapping left and right is swapping top and bottom and half a turn.
-                Some("x") => {
-                    place.mirror = !place.mirror;
-                    place.turns = (6 - place.turns % 4) % 4;
-                }
-                Some(_) => {
-                    place.mirror = !place.mirror;
-                    place.turns = (4 - place.turns % 4) % 4;
-                }
-                None => place.turns = (place.turns + 1) % 4,
-            }
+        } else if matches!(self.edit.tool, EditTool::Device | EditTool::Place) {
+            self.edit.place.turn(mirror);
+        } else if let Some(pasting) = &mut self.edit.pasting {
+            pasting.turned.turn(mirror);
         } else if !editor.selection().is_empty() {
             let params = mirror.map_or_else(
                 || json!({ "angle": angle }),
                 |axis| json!({ "mirror": axis }),
             );
             self.edit.push("layout.edit.turn", params);
+        }
+    }
+
+    /// Take the selected cells apart.
+    pub(super) fn take_apart(&mut self, editor: &Editor) {
+        let cell = editor.open_cell();
+        if cell.is_some_and(|c| {
+            editor
+                .selection()
+                .iter()
+                .any(|id| c.cell_ref(*id).is_some())
+        }) {
+            self.edit.push("layout.cell.ungroup", Value::Null);
         }
     }
 

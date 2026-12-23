@@ -7,6 +7,7 @@
 //! triangles once and kept until the view leaves that part or the zoom changes a lot.
 
 mod analysis;
+mod differences;
 mod edit;
 mod input;
 mod live;
@@ -15,11 +16,13 @@ mod probe;
 mod show;
 
 pub use analysis::{AnalysisState, SectionState};
+pub use differences::{DifferencePlace, Differences};
 pub use edit::{
     Angles, CellAnswer, CellAsk, EditState, EditTool, LayoutCommand, Placing, ViaChoice,
     cell_tools, edit_tools, item_panel,
 };
 pub use live::LiveDrc;
+pub(crate) use probe::short_text;
 pub use probe::{Click, CrossProbe, Mark, Object};
 
 use std::collections::{HashMap, HashSet};
@@ -27,7 +30,7 @@ use std::collections::{HashMap, HashSet};
 use egui::{Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2};
 use ferrolayout::{
     BBox, DisplayList, DisplayOptions, Hierarchy, HitResult, LayerId, LayerRole, LayerStyle,
-    Layout, MarkerShape, SpatialIndex, TechMap, build_display,
+    Layout, MarkerShape, SpatialIndex, Step, TechMap, build_display, build_surroundings,
 };
 use ferrolayout_engine::Editor;
 
@@ -43,6 +46,8 @@ use crate::tess::{Tessellated, tessellate};
 
 /// Most shapes listed for one view; the rest of a huge cell waits for a closer zoom.
 const MAX_ITEMS: usize = 80_000;
+/// How strong the layers around a cell opened in place are.
+const AROUND: f32 = 0.3;
 /// Cells smaller than this many pixels are drawn as a box.
 const MIN_CELL_PX: f64 = 3.0;
 /// Polygons above which outlines are left out, so a crowded view stays smooth.
@@ -111,6 +116,9 @@ struct Cache {
     /// Boxes of the listed polygons, for picking and snapping without a scan of the whole list.
     index: SpatialIndex,
     tess: Tessellated,
+    /// What is around the cell, when it was opened in place, and the way it was opened.
+    around: Option<Tessellated>,
+    way_in: Vec<Step>,
     truncated: bool,
 }
 
@@ -180,18 +188,24 @@ pub struct LayoutViewState {
     box_zoom_start: Option<Pos2>,
     /// A place to show next frame, in micrometres.
     pending_um: Option<[f64; 4]>,
+    /// The cell that place is in, when that is only about to be opened.
+    pending_cell: Option<String>,
     /// Whether a list or a menu was open in the last frame.
     popup_open: bool,
     /// The place last shown, outlined, in database units.
     highlight: Option<[f64; 4]>,
     /// The middle and scale other cells of this layout were left at.
     places: HashMap<String, ((f64, f64), f64)>,
+    /// Width and height of the view in the last frame.
+    last_size: [f32; 2],
     /// Editing tools, for a view of an [`Editor`].
     pub edit: EditState,
     /// Rules checked while drawing, for a view of an [`Editor`] with its tools out.
     pub live: LiveDrc,
     /// The schematic beside the layout, and what is shown of it.
     pub probe: CrossProbe,
+    /// What the last LVS run found.
+    pub differences: Differences,
 }
 
 impl LayoutViewState {
@@ -220,13 +234,16 @@ impl LayoutViewState {
     /// outline it.
     pub fn zoom_to_um(&mut self, place: [f64; 4]) {
         self.pending_um = Some(place);
+        self.pending_cell = None;
     }
 
-    /// Zoom to a violation at `place`, in micrometres of its cell, whose drawing starts with `marker`.
-    pub fn show_marker(&mut self, place: [f64; 4], marker: Option<usize>) {
+    /// Zoom to a violation at `place`, in micrometres of `cell`, whose drawing starts with `marker`. The
+    /// host opens the cell when it is another one.
+    pub fn show_marker(&mut self, cell: &str, place: [f64; 4], marker: Option<usize>) {
         self.active_marker = marker;
         self.show_markers = true;
         self.zoom_to_um(place);
+        self.pending_cell = Some(cell.to_owned());
     }
 
     /// Step to the previous (`delta < 0`) or next (`delta > 0`) DRC marker and zoom to it.
@@ -331,9 +348,12 @@ impl LayoutViewState {
     /// Forget the view for a new layout, but keep a place asked for with it, such as a clicked
     /// violation in a layout that opened with the click.
     fn start_over(&mut self) {
-        let pending = self.pending_um.take();
+        let pending = (self.pending_um.take(), self.pending_cell.take());
+        // The host drops these with the results they are from.
+        let differences = std::mem::take(&mut self.differences);
         self.reset();
-        self.pending_um = pending;
+        (self.pending_um, self.pending_cell) = pending;
+        self.differences = differences;
     }
 
     /// Show another cell of the same layout, where it was left or as a whole. Hidden layers, the
@@ -352,13 +372,15 @@ impl LayoutViewState {
         self.cache = None;
         self.selected = None;
         self.highlight = None;
-        self.active_marker = None;
+        if self.pending_um.is_none() {
+            self.active_marker = None;
+        }
         self.box_zoom_start = None;
         self.snap_preview = None;
         self.ruler.clear();
         self.ruler.draft_start = None;
         self.analysis.cancel();
-        self.edit.drop_work();
+        self.edit.cell_changed(to);
         self.live = self.live.for_another_layout();
     }
 

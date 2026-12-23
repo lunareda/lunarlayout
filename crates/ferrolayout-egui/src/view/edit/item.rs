@@ -2,7 +2,9 @@
 //! The numbers of what is selected, to read and to type exactly.
 
 use egui::{ComboBox, DragValue, Grid, PopupCloseBehavior, Response, RichText, TextEdit, Ui};
-use ferrolayout::{CellRef, ItemId, LayerId, LayerStyle, Layout, PathEnds, Shape, ShapeKind};
+use ferrolayout::{
+    CellRef, DeviceSize, ItemId, LayerId, LayerStyle, Layout, PathEnds, Shape, ShapeKind,
+};
 use ferrolayout_engine::{Editor, shape_params};
 use serde_json::{Value, json};
 
@@ -24,6 +26,16 @@ pub(super) struct Form {
 /// Whether the user is done with a field.
 fn done(r: &Response) -> bool {
     r.drag_stopped() || r.lost_focus()
+}
+
+/// A whole number from one on.
+fn count(ui: &mut Ui, label: &str, value: &mut f64) -> bool {
+    ui.label(RichText::new(label).small());
+    let field = DragValue::new(value).speed(0.1).range(1.0..=1e4);
+    let r = ui.add(field.fixed_decimals(0));
+    *value = value.round();
+    ui.end_row();
+    done(&r)
 }
 
 fn number(ui: &mut Ui, label: &str, value: &mut f64, step: f64, suffix: &str) -> bool {
@@ -231,9 +243,12 @@ fn placement_fields(ui: &mut Ui, editor: &Editor, state: &mut LayoutViewState, r
                 .on_hover_text("Edit this cell (or double-click it)")
                 .clicked()
         {
-            state.edit.descend(editor.cell(), &r.cell);
+            state.descend(editor, r, None);
         }
     });
+    let device = editor
+        .tech()
+        .and_then(|pdk| DeviceSize::read(&r.cell).filter(|d| pdk.draws(&d.model)));
     let mut form = form_for(state, (editor.edits(), r.id), || {
         let steps = [r.array.col_step, r.array.row_step];
         let mut numbers = vec![
@@ -250,21 +265,41 @@ fn placement_fields(ui: &mut Ui, editor: &Editor, state: &mut LayoutViewState, r
             numbers.truncate(4);
             numbers.extend([b.width() * dbu, 0.0, 0.0, b.height() * dbu]);
         }
+        numbers.resize(8, 0.0);
+        if let Some(d) = &device {
+            let sizes = [d.width, d.length].map(|nm| f64::from(nm) / 1e3);
+            numbers.extend(sizes);
+            numbers.push(f64::from(d.fingers.unwrap_or(1)));
+        }
         (numbers, String::new())
     });
     let mut left = false;
     let mut new = None;
+    let mut resized = None;
     Grid::new("layout.item_fields")
         .num_columns(2)
         .show(ui, |ui| {
-            let [x, y, cols, rows, col_x, col_y, row_x, row_y] = form.numbers.as_mut_slice() else {
+            let Some((place, sizes)) = form.numbers.split_at_mut_checked(8) else {
                 return;
             };
+            let [x, y, cols, rows, col_x, col_y, row_x, row_y] = place else {
+                return;
+            };
+            if let ([w, l, gates], Some(device)) = (sizes, &device) {
+                let mut left = number(ui, "Width", w, step, " um");
+                left |= number(ui, "Length", l, step, " um");
+                if device.fingers.is_some() {
+                    left |= count(ui, "Gates", gates);
+                }
+                if left {
+                    resized =
+                        Some(json!({ "id": r.id.0, "width": *w, "length": *l, "fingers": *gates }));
+                }
+            }
             left |= number(ui, "X", x, step, " um");
             left |= number(ui, "Y", y, step, " um");
-            left |= number(ui, "Columns", cols, 0.1, "");
-            left |= number(ui, "Rows", rows, 0.1, "");
-            (*cols, *rows) = (cols.round().max(1.0), rows.round().max(1.0));
+            left |= count(ui, "Columns", cols);
+            left |= count(ui, "Rows", rows);
             let mut pair = |ui: &mut Ui, label: &str, a: &mut f64, b: &mut f64| {
                 ui.label(RichText::new(label).small());
                 ui.horizontal(|ui| {
@@ -289,7 +324,9 @@ fn placement_fields(ui: &mut Ui, editor: &Editor, state: &mut LayoutViewState, r
                 "row_step": [*row_x, *row_y],
             }));
         });
-    if left && let Some(params) = new {
+    if let Some(params) = resized {
+        state.edit.push("layout.device.set", params);
+    } else if left && let Some(params) = new {
         state.edit.push("layout.instance.set", params);
     } else {
         state.edit.form = Some(form);

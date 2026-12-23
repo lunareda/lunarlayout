@@ -22,7 +22,7 @@ use crate::model::{BBox, LayerId, Layout, Point};
 use crate::region::Outline;
 use crate::tech::builtin::Profile;
 
-use area::{Area, Part, Past, grown};
+use area::{Area, Part, Past};
 use rules::{Around, Gds, Kind, On, Rule};
 
 /// Most shapes looked at in one run.
@@ -138,7 +138,7 @@ impl Run {
             .collect();
         let units = 1e-3 / layout.dbu_um.max(f64::MIN_POSITIVE);
         let reach = rules.iter().map(Rule::reach).max().unwrap_or_default();
-        let window = window.map(|w| (w, grown(&w, f64::from(reach) * units)));
+        let window = window.map(|w| (w, w.grown(f64::from(reach) * units)));
         let options = DisplayOptions {
             region: window.map(|(_, all)| all),
             layers: Some(ids.keys().copied().collect::<HashSet<_>>()),

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::super::LayoutViewState;
 use super::super::live::live_tools;
-use super::{Angles, EditTool, library, wire};
+use super::{Angles, EditTool, clip, device, library, wire};
 use crate::chrome::ControlSink;
 use crate::controls::wrapped_list;
 use crate::layers::format_layer_label;
@@ -56,16 +56,22 @@ pub fn edit_tools(
     ) {
         state.edit.push("layout.redo", Value::Null);
     }
-    if state.edit.parent(editor.layout()).is_some()
-        && button(
+    if state.edit.parent(editor).is_some() {
+        if button(
             ui,
             "layout.up",
             "Up",
             true,
             "Back to the cell you came from",
-        )
-    {
-        state.edit.ascend();
+        ) {
+            state.ascend(editor);
+        }
+        let mut shown = !state.edit.hide_around;
+        let r = ui
+            .checkbox(&mut shown, RichText::new("Around").small())
+            .on_hover_text("Show what is around this cell where it was opened from");
+        sink.register_rect("layout.around", r.rect);
+        state.edit.hide_around = !shown;
     }
     ui.separator();
     for tool in EditTool::ALL {
@@ -88,7 +94,10 @@ pub fn edit_tools(
     // Always there, or the row would wrap and move the drawing with every selection.
     ui.separator();
     let any = !editor.selection().is_empty();
-    let place = state.edit.tool == EditTool::Place;
+    let place = matches!(
+        state.edit.tool,
+        EditTool::Device | EditTool::Place | EditTool::Paste
+    );
     let mut button = |ui: &mut Ui, id: &str, label: &str, on: bool, hint: &str| -> bool {
         let r = ui
             .add_enabled(on, Button::new(label).small())
@@ -115,8 +124,17 @@ pub fn edit_tools(
     if button(ui, "layout.flip_y", "Flip V", flips, hint) {
         state.turn(editor, 0, Some("y"));
     }
-    let hint = "Copy to the right (Cmd/Ctrl+D)";
-    if button(ui, "layout.duplicate", "Copy", any, hint) {
+    let hint = "Copy to the clipboard, also for another layout (Cmd/Ctrl+C)";
+    if button(ui, "layout.copy", "Copy", any, hint) {
+        state.copy(ui.ctx(), editor);
+    }
+    let hint = "Put down what was copied, with the next click (Cmd/Ctrl+V)";
+    let can_paste = clip::can_paste(ui.ctx());
+    if button(ui, "layout.paste", "Paste", can_paste, hint) {
+        state.paste_kept(ui.ctx(), editor);
+    }
+    let hint = "Another one to the right (Cmd/Ctrl+D)";
+    if button(ui, "layout.duplicate", "Duplicate", any, hint) {
         state.duplicate(editor);
     }
     let hint = "Delete the selection (Del)";
@@ -162,8 +180,13 @@ fn tool_settings(
             );
             sink.register_rect("layout.label_text", r.rect);
         }
+        EditTool::Device => device::device_settings(ui, editor, &mut state.edit, sink),
         EditTool::Place => library::cell_picker(ui, editor, &mut state.edit, sink),
-        EditTool::Select | EditTool::Box | EditTool::Paint | EditTool::Polygon => {}
+        EditTool::Select
+        | EditTool::Box
+        | EditTool::Paint
+        | EditTool::Polygon
+        | EditTool::Paste => {}
     }
     if matches!(state.edit.tool, EditTool::Polygon | EditTool::Path) {
         for (angles, label, hint) in [

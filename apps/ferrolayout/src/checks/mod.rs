@@ -16,6 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ferrolayout::PlacedMarkers;
+use ferrolayout_egui::DifferencePlace;
 use ferrolayout_engine::Editor;
 use ferrolayout_verify::{
     Difference, DifferenceKind, DrcReport, LvsReport, NativeToolHost, PexReport, SystemLookup,
@@ -186,8 +187,8 @@ impl Checks {
     }
 
     /// Take in what the threads have finished. After a DRC the violations go on the drawing of `doc`.
-    /// Returns whether there are new ones.
-    pub fn poll(&mut self, ctx: &egui::Context, doc: Option<&mut Document>) -> bool {
+    /// Returns the check that has a new result.
+    pub fn poll(&mut self, ctx: &egui::Context, doc: Option<&mut Document>) -> Option<Check> {
         if self.open && self.tools.is_none() && self.looking.is_none() {
             let (tx, rx) = mpsc::channel();
             let (root, ctx) = (self.settings.pdk_root.clone(), ctx.clone());
@@ -201,15 +202,13 @@ impl Checks {
             self.tools = Some(tools);
             self.looking = None;
         }
-        let Some(run) = &self.running else {
-            return false;
-        };
+        let run = self.running.as_ref()?;
         let answer = match run.answer.try_recv() {
             Ok(answer) => answer,
             Err(TryRecvError::Empty) => {
                 // For the seconds shown.
                 ctx.request_repaint_after(Duration::from_millis(500));
-                return false;
+                return None;
             }
             Err(TryRecvError::Disconnected) => Err(VerifyError::Failed(
                 "the check ended without an answer".to_owned(),
@@ -235,12 +234,23 @@ impl Checks {
                             cell: done.cell,
                             places: done.places,
                         });
-                        return true;
                     }
                 }
+                return Some(check);
             }
         }
-        false
+        None
+    }
+
+    /// Where the differences of the last LVS are, in the order they are listed.
+    pub fn difference_places(&self) -> Vec<DifferencePlace> {
+        let found = self.lvs.iter().flat_map(|l| &l.report.differences);
+        found
+            .map(|d| DifferencePlace {
+                cell: d.layout_cell.clone(),
+                outlines: d.outlines.clone(),
+            })
+            .collect()
     }
 }
 

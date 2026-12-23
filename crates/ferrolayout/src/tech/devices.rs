@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The layers that tell devices apart in the built-in PDKs, beside those that every PDK has.
 
+use super::builtin::Profile;
+
 type Gds = (i32, i32);
 
 /// The upper plate of a metal capacitor. Its cuts land on it instead of on the metal below.
@@ -20,6 +22,8 @@ pub(crate) struct DeviceLayers {
     pub p_implant: Gds,
     /// A conductor, and the layer that marks where it is a resistor.
     pub resistors: &'static [(Gds, Gds)],
+    /// Marks of resistors under which their conductor is not drawn.
+    pub open_marks: &'static [Gds],
     pub plates: &'static [Plate],
     /// Labels that name the wells.
     pub n_well_labels: &'static [Gds],
@@ -32,6 +36,8 @@ const SKY130: DeviceLayers = DeviceLayers {
     p_implant: (94, 20),
     resistors: &[
         ((66, 20), (66, 13)),
+        // The strips that make the outputs of a tie cell.
+        ((66, 20), (66, 15)),
         ((67, 20), (67, 13)),
         ((68, 20), (68, 13)),
         ((69, 20), (69, 13)),
@@ -39,6 +45,7 @@ const SKY130: DeviceLayers = DeviceLayers {
         ((71, 20), (71, 13)),
         ((72, 20), (72, 13)),
     ],
+    open_marks: &[],
     plates: &[
         Plate {
             plate: (89, 44),
@@ -69,6 +76,7 @@ const GF180: DeviceLayers = DeviceLayers {
         ((46, 0), (110, 14)),
         ((81, 0), (110, 15)),
     ],
+    open_marks: &[],
     plates: &[Plate {
         plate: (75, 0),
         cut: (41, 0),
@@ -93,6 +101,7 @@ const SG13G2: DeviceLayers = DeviceLayers {
         ((126, 0), (126, 29)),
         ((134, 0), (134, 29)),
     ],
+    open_marks: &[(128, 0)],
     plates: &[Plate {
         plate: (36, 0),
         cut: (129, 0),
@@ -102,6 +111,14 @@ const SG13G2: DeviceLayers = DeviceLayers {
     n_well_labels: &[(31, 1), (31, 2)],
     substrate_labels: &[(46, 1), (46, 2)],
 };
+
+impl Profile {
+    /// The layer of the wells that P transistors are in.
+    #[must_use]
+    pub fn n_well(&self) -> Option<Gds> {
+        Some(of(self.name)?.n_well)
+    }
+}
 
 /// Those of the built-in profile `name`.
 pub(crate) fn of(name: &str) -> Option<&'static DeviceLayers> {

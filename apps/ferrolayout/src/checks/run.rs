@@ -229,7 +229,9 @@ pub fn run(
                 spice: &spice,
                 cell: &circuit,
             };
-            Report::Lvs(check(host, &source, &pdk, &cell, schematic, &options)?)
+            let mut report = check(host, &source, &pdk, &cell, schematic, &options)?;
+            report.find_places(&layout, &pdk.name, &schematic);
+            Report::Lvs(report)
         }
         Check::Extraction => {
             let options = PexOptions {

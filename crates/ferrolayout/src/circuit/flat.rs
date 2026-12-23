@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::spice::cell_key;
 use crate::LayoutError;
 use crate::geom::Pt;
 use crate::hier::Hierarchy;
@@ -36,6 +37,8 @@ pub(super) struct Flat {
     pub wholes: Vec<Whole>,
     /// Named placements in the cell itself, and where they are.
     pub named: Vec<(String, BBox)>,
+    /// The name of each copy of a named placement in the cell itself, and the cell placed.
+    pub placed: Vec<(String, String)>,
 }
 
 #[allow(clippy::cast_possible_truncation)] // the cast saturates
@@ -133,10 +136,13 @@ pub(super) fn flatten(
                     wanted.most
                 )));
             }
-            let whole = !o.whole && wanted.whole.contains(&r.cell.to_ascii_lowercase());
+            let whole = !o.whole && wanted.whole.contains(&cell_key(&r.cell));
             let name = r.instance_name();
             for copy in r.copies() {
                 let at = o.at.then_inner(&copy);
+                if let Some(name) = name.as_ref().filter(|_| o.depth == 0) {
+                    flat.placed.push((name.clone(), r.cell.clone()));
+                }
                 if whole {
                     flat.wholes.push(Whole {
                         cell: child,

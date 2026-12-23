@@ -12,7 +12,9 @@
 
 pub mod builtin;
 pub(crate) mod devices;
+pub mod generated;
 pub mod names;
+pub mod passives;
 pub mod rules;
 pub mod transistors;
 

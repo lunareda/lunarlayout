@@ -19,12 +19,12 @@
 )]
 
 mod commands;
+mod draw;
 mod history;
 mod params;
 mod read;
 #[cfg(test)]
 mod tests;
-mod transistor;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -37,7 +37,7 @@ use ferrolayout::{
 };
 use serde_json::Value;
 
-pub use commands::{catalog, layer_key, shape_params, via_boxes};
+pub use commands::{Clip, DeviceChoice, catalog, layer_key, shape_params, via_boxes};
 use history::History;
 pub use history::{MAX_ITEMS, MAX_STEPS};
 
@@ -400,6 +400,20 @@ impl Editor {
             self.revision += 1;
         }
         Ok(result)
+    }
+
+    /// Make one step of all edits since `before`, which is a clone of this editor. Returns whether the layout
+    /// has changed. For a host that runs several commands as one; [`layout.batch`](catalog) does it here.
+    pub fn join_steps(&mut self, before: &Self, label: &str) -> bool {
+        let state = &self.work.state;
+        let changed = !Arc::ptr_eq(&before.work.state.layout, &state.layout);
+        self.history.join(&before.history, |history| {
+            if changed {
+                history.leave(&before.work.state);
+                history.push(label.to_owned(), state.clone());
+            }
+        });
+        changed
     }
 
     fn show(&mut self, state: State) {

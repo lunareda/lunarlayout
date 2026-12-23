@@ -30,6 +30,14 @@ pub struct Difference {
     pub schematic: Option<String>,
     /// What is connected to a net, or the two values of a property.
     pub detail: String,
+    /// The cell of the layout that was compared with [`Self::cell`].
+    #[serde(default)]
+    pub layout_cell: String,
+    /// Where it is in that cell, as outlines in micrometres; filled in by
+    /// [`LvsReport::find_places`](crate::LvsReport::find_places). Empty when it is not known, or when the
+    /// layout has no such thing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outlines: Vec<Vec<[f64; 2]>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,7 +158,7 @@ pub(crate) fn parse_details(json: &str) -> Result<Details, String> {
                     ),
                     _ => String::new(),
                 };
-                d.push(&name, kind, la, sa, detail);
+                d.push((&name, &layout), kind, la, sa, detail);
             }
         }
         for pair in list(cell.get("properties")) {
@@ -169,7 +177,7 @@ pub(crate) fn parse_details(json: &str) -> Result<Details, String> {
                 })
                 .collect();
             d.push(
-                &name,
+                (&name, &layout),
                 DifferenceKind::Property,
                 named(Some(a)),
                 named(Some(b)),
@@ -189,7 +197,7 @@ pub(crate) fn parse_details(json: &str) -> Result<Details, String> {
                     _ => false,
                 };
                 if !same {
-                    d.push(&name, DifferenceKind::Pin, pa, pb, String::new());
+                    d.push((&name, &layout), DifferenceKind::Pin, pa, pb, String::new());
                 }
             }
         }
@@ -214,7 +222,7 @@ pub(crate) fn parse_details(json: &str) -> Result<Details, String> {
 impl Details {
     pub(crate) fn push(
         &mut self,
-        cell: &str,
+        (cell, layout_cell): (&str, &str),
         kind: DifferenceKind,
         layout: Option<String>,
         schematic: Option<String>,
@@ -231,6 +239,8 @@ impl Details {
                 layout,
                 schematic,
                 detail,
+                layout_cell: layout_cell.to_owned(),
+                outlines: Vec::new(),
             });
         }
     }

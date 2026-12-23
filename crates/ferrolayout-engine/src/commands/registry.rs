@@ -154,6 +154,30 @@ pub fn catalog() -> Vec<CommandMeta> {
             ),
         ),
         meta(
+            "layout.cell.group",
+            "Make Cell from Selection",
+            true,
+            object(
+                &[],
+                json!({
+                    "ids": ids(),
+                    "name": { "type": "string", "description": "The new cell's name; `group_1` and so on when left out" }
+                }),
+            ),
+        ),
+        meta(
+            "layout.cell.ungroup",
+            "Take Apart",
+            true,
+            object(
+                &[],
+                json!({
+                    "ids": ids(),
+                    "deep": { "type": "boolean", "description": "Also take apart the cells inside, down to the shapes" }
+                }),
+            ),
+        ),
+        meta(
             "layout.layer.add",
             "Add Layer",
             true,
@@ -300,6 +324,27 @@ pub fn catalog() -> Vec<CommandMeta> {
             "Copy",
             true,
             object(&[], json!({ "ids": ids(), "dx": number(), "dy": number() })),
+        ),
+        meta(
+            "layout.clip.copy",
+            "Copy to Clipboard",
+            false,
+            object(&[], json!({ "ids": ids() })),
+        ),
+        meta(
+            "layout.clip.paste",
+            "Paste",
+            true,
+            object(
+                &["clip"],
+                json!({
+                    "clip": { "type": "string", "description": "The text `layout.clip.copy` answered with, also from another layout" },
+                    "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "[x, y]: where the lower left corner of what was copied goes; where it was when left out" },
+                    "angle": { "type": "number", "description": "Turn it by 90, 180 or 270 degrees, counter-clockwise" },
+                    "mirror": { "type": "string", "enum": ["x", "y"], "description": "x swaps left and right, y swaps top and bottom, before turning" },
+                    "same_layout": { "type": "boolean", "description": "The clip is from this layout: place its cells as they are here now" }
+                }),
+            ),
         ),
         meta(
             "layout.edit.turn",
@@ -455,6 +500,53 @@ pub fn catalog() -> Vec<CommandMeta> {
             ),
         ),
         meta(
+            "layout.device.add",
+            "Add Device",
+            true,
+            object(
+                &["model", "at"],
+                json!({
+                    "model": { "type": "string", "description": "A transistor, resistor or capacitor of the PDK, as netlists call it" },
+                    "width": { "type": "number", "description": "All gates of a transistor together" },
+                    "length": number(),
+                    "fingers": { "type": "integer", "minimum": 1, "description": "Gates side by side" },
+                    "at": point(),
+                    "angle": number(),
+                    "mirror": flag(),
+                    "name": { "type": "string", "description": "Its name in the schematic" },
+                    "select": select()
+                }),
+            ),
+        ),
+        meta(
+            "layout.device.set",
+            "Change Device",
+            true,
+            object(
+                &["id"],
+                json!({
+                    "id": { "type": "integer", "description": "The placement of a device that was drawn by its size" },
+                    "model": text(),
+                    "width": number(),
+                    "length": number(),
+                    "fingers": { "type": "integer", "minimum": 1 }
+                }),
+            ),
+        ),
+        meta(
+            "layout.devices.update",
+            "Update Devices",
+            true,
+            object(
+                &["netlist"],
+                json!({
+                    "netlist": netlist(),
+                    "subckt": subckt(),
+                    "devices": { "type": "array", "items": { "type": "string" }, "description": "Only these; all that differ from the schematic when left out" }
+                }),
+            ),
+        ),
+        meta(
             "layout.devices.place",
             "Place Devices",
             true,
@@ -464,6 +556,20 @@ pub fn catalog() -> Vec<CommandMeta> {
                     "netlist": netlist(),
                     "subckt": subckt(),
                     "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "The lower left corner; beside what the cell has when left out" }
+                }),
+            ),
+        ),
+        meta(
+            "layout.ring.add",
+            "Add Guard Ring",
+            true,
+            object(
+                &[],
+                json!({
+                    "ids": ids(),
+                    "kind": { "type": "string", "enum": ["substrate", "well", "well_ring"], "description": "substrate: a P ring that ties the substrate, the default. well: an N ring with its well over all inside, for P transistors. well_ring: an N ring with a well of its own, around devices in the substrate" },
+                    "gap": { "type": "number", "description": "From the items to the ring; what the PDK's rules ask for when left out" },
+                    "rows": { "type": "integer", "minimum": 1, "description": "Contacts side by side; 1 when left out" }
                 }),
             ),
         ),

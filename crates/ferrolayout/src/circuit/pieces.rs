@@ -134,6 +134,21 @@ impl Sheet {
             .find(|&i| self.pieces.get(i).is_some_and(|piece| piece.covers(p)))
     }
 
+    /// All pieces at `p`, for pieces that lie over each other.
+    pub(super) fn all_at(&self, p: Pt) -> Vec<usize> {
+        let mut near = Vec::new();
+        self.index.query_point(p.0, p.1, 0.0, &mut near);
+        near.retain(|&i| self.pieces.get(i).is_some_and(|piece| piece.covers(p)));
+        near
+    }
+
+    /// Whether the box around some piece touches `b`.
+    pub(super) fn any_near(&self, b: &BBox) -> bool {
+        let mut near = Vec::new();
+        self.index.query_bbox(b, &mut near);
+        !near.is_empty()
+    }
+
     /// The number of the conductor at one of the places.
     pub(super) fn conductor_at(&self, places: &[Pt]) -> Option<usize> {
         places

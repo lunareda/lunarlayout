@@ -226,3 +226,136 @@ fn cells_of_another_pdk_are_refused_unless_they_are_wanted() -> Result {
     );
     Ok(())
 }
+
+#[test]
+fn cells_that_a_schematic_names_come_from_the_libraries() -> Result {
+    let library = GdsLibrary::open(file(0.001, &inverter(0.15))?)?;
+    let files: Arc<dyn CellFiles> = Arc::new(Files(HashMap::from([("std".to_owned(), library)])));
+    let mut e = Editor::blank("new", "top", Some("sky130A"))?;
+    e.use_files(Some(files.clone()));
+    // One subcircuit is described in the netlist too, one nobody has.
+    let netlist = ".subckt top a y\nX1 a b inv\nX2 b y inv\nX3 a y other\nX4 a y mine\n.ends\n\
+                   .subckt inv a y\nXM1 y a 0 0 sky130_fd_pr__nfet_01v8 w=1 l=0.15\n.ends\n\
+                   .subckt mine a y\nXM1 y a 0 0 sky130_fd_pr__nfet_01v8 w=1 l=0.15\n.ends\n";
+    let libraries = files.libraries("sky130A")?;
+    assert_eq!(
+        e.library_cells(netlist, None, &libraries)?,
+        [("std".to_owned(), "inv".to_owned())]
+    );
+    let done = e.execute("layout.devices.place", &json!({ "netlist": netlist }))?;
+    assert_eq!(done["brought"], json!(["inv"]));
+    let placed = done["placed"].as_array().ok_or("a list")?;
+    let of = |name: &str| {
+        placed
+            .iter()
+            .find(|p| p["device"] == name)
+            .map(|p| p["cell"].clone())
+    };
+    assert_eq!(
+        (of("X1"), of("X2")),
+        (Some(json!("inv")), Some(json!("inv")))
+    );
+    assert_eq!(placed.len(), 3, "and the transistor of `mine`");
+    assert_eq!(done["skipped"][0]["device"], "X3");
+    assert!(e.layout().cell("spare").is_none());
+    let again = e.execute("layout.devices.place", &json!({ "netlist": netlist }))?;
+    assert_eq!(
+        (&again["placed"], &again["brought"]),
+        (&json!([]), &json!([]))
+    );
+    Ok(())
+}
+
+#[test]
+fn devices_follow_a_changed_schematic_where_they_are() -> Result {
+    let library = GdsLibrary::open(file(0.001, &inverter(0.15))?)?;
+    let files: Arc<dyn CellFiles> = Arc::new(Files(HashMap::from([("std".to_owned(), library)])));
+    let mut e = Editor::blank("new", "top", Some("sky130A"))?;
+    e.use_files(Some(files));
+    let netlist = |m1: &str, r1: &str, x1: &str| {
+        format!(
+            ".subckt top a y\nXM1 y a 0 0 sky130_fd_pr__{m1}\nXR1 a y 0 sky130_fd_pr__res_high_po_0p35 {r1}\nX1 a y {x1}\n.ends\n"
+        )
+    };
+    e.execute("layout.cell.add", &json!({ "name": "spare" }))?;
+    e.execute("layout.cell.open", &json!({ "name": "spare" }))?;
+    let shape = json!({ "layer": "68/20", "rect": [0, 0, 1, 1] });
+    e.execute("layout.shape.add", &shape)?;
+    e.execute("layout.cell.open", &json!({ "name": "top" }))?;
+    let first = netlist("nfet_01v8 w=1 l=0.15", "L=3", "spare");
+    e.execute("layout.devices.place", &json!({ "netlist": first }))?;
+    let probe =
+        |e: &mut Editor, netlist: &str| e.execute("layout.probe", &json!({ "netlist": netlist }));
+    assert_eq!(probe(&mut e, &first)?["changed"], json!([]));
+    let turn = json!({ "ids": [1], "angle": 90 });
+    e.execute("layout.edit.turn", &turn)?;
+    let before = super::items(&mut e)?;
+
+    let second = netlist("nfet_01v8_lvt w=8 l=0.15 nf=4 m=2", "L=3", "inv");
+    let found = probe(&mut e, &second)?;
+    let names: Vec<_> = found["changed"]
+        .as_array()
+        .ok_or("a list")?
+        .iter()
+        .map(|c| c["device"].clone())
+        .collect();
+    assert_eq!(names, ["XM1", "X1"]);
+    assert_eq!(
+        found["devices"]["missing"],
+        json!([]),
+        "they are only different"
+    );
+    let done = e.execute("layout.devices.update", &json!({ "netlist": second }))?;
+    assert_eq!(done["updated"][0]["cell"], "nfet_01v8_lvt_w8_l0p15_nf4");
+    assert!(e.layout().cell("nfet_01v8_w1_l0p15_nf1").is_none());
+    assert_eq!(done["brought"], json!(["inv"]));
+    let after = super::items(&mut e)?;
+    for (old, new) in before["instances"]
+        .as_array()
+        .ok_or("old")?
+        .iter()
+        .zip(after["instances"].as_array().ok_or("new")?)
+    {
+        assert_eq!(
+            (&old["at"], &old["angle"], &old["name"]),
+            (&new["at"], &new["angle"], &new["name"])
+        );
+    }
+    assert_eq!(probe(&mut e, &second)?["changed"], json!([]));
+    assert_eq!(
+        probe(
+            &mut e,
+            ".subckt top a y\nXR1 a y 0 sky130_fd_pr__res_high_po_0p35 L=3\n.ends\n"
+        )?["extra"],
+        json!(["XM1", "X1"])
+    );
+
+    // One by hand, without a schematic.
+    let m1 = after["instances"]
+        .as_array()
+        .ok_or("a list")?
+        .iter()
+        .find(|i| i["name"] == "XM1")
+        .ok_or("no M1")?["id"]
+        .clone();
+    let set = e.execute("layout.device.set", &json!({ "id": m1, "fingers": 2 }))?;
+    assert_eq!(
+        (&set["of"], &set["cols"]),
+        (&json!("nfet_01v8_lvt_w8_l0p15_nf2"), &json!(2))
+    );
+    // A size the user changed by hand is not thrown away with the others.
+    let cell = |name: &str| json!({ "name": name });
+    e.execute("layout.cell.open", &cell("nfet_01v8_lvt_w8_l0p15_nf2"))?;
+    let mark = json!({ "layer": "68/20", "rect": [0, 0, 1, 1] });
+    e.execute("layout.shape.add", &mark)?;
+    e.execute("layout.cell.open", &cell("top"))?;
+    let cells = e.layout().cells.len();
+    e.execute("layout.device.set", &json!({ "id": m1, "fingers": 1 }))?;
+    assert_eq!(e.layout().cells.len(), cells + 1);
+    let bad = e.execute(
+        "layout.device.add",
+        &json!({ "model": "nfet_01v8", "width": 0.1, "at": [0, 0] }),
+    );
+    assert!(bad.is_err_and(|e| e.to_string().contains("least")));
+    Ok(())
+}

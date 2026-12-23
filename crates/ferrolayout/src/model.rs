@@ -33,6 +33,19 @@ pub struct Layer {
     pub name: String,
 }
 
+impl Layer {
+    /// What tells it from other layers, for [`Layout::intern_layer`].
+    pub(crate) fn key(&self) -> Self {
+        let name = self
+            .gds
+            .map_or_else(|| self.name.clone(), |_| String::new());
+        Self {
+            gds: self.gds,
+            name,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 pub struct Point {
     pub x: i32,
@@ -67,6 +80,17 @@ impl BBox {
             y0: self.y0.min(o.y0),
             x1: self.x1.max(o.x1),
             y1: self.y1.max(o.y1),
+        }
+    }
+
+    /// With `by` more on every side.
+    #[must_use]
+    pub const fn grown(self, by: f64) -> Self {
+        Self {
+            x0: self.x0 - by,
+            y0: self.y0 - by,
+            x1: self.x1 + by,
+            y1: self.y1 + by,
         }
     }
 
@@ -225,6 +249,24 @@ impl Transform {
         }
     }
 
+    /// The map back, unless this one flattens everything.
+    #[must_use]
+    pub fn inverse(&self) -> Option<Self> {
+        let det = self.a * self.e - self.b * self.d;
+        if det == 0.0 || !det.is_finite() {
+            return None;
+        }
+        let (a, b, d, e) = (self.e / det, -self.b / det, -self.d / det, self.a / det);
+        Some(Self {
+            a,
+            b,
+            c: -(a * self.c + b * self.f),
+            d,
+            e,
+            f: -(d * self.c + e * self.f),
+        })
+    }
+
     /// How much lengths grow.
     #[must_use]
     pub fn scale(&self) -> f64 {
@@ -311,6 +353,60 @@ impl CellRef {
     }
 }
 
+/// One copy of a placement in a cell: a step on the way down to a cell that is edited where it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Step {
+    /// The cell that holds the placement.
+    pub cell: String,
+    pub id: ItemId,
+    pub col: u32,
+    pub row: u32,
+}
+
+impl Step {
+    /// The copy of `r`, placed in `cell`, that is nearest to `at`. `inside` is a point of the first copy.
+    #[must_use]
+    pub fn near(cell: &str, r: &CellRef, inside: (f64, f64), at: (f64, f64)) -> Self {
+        let (x, y) = (at.0 - inside.0, at.1 - inside.1);
+        let ArraySpec {
+            cols,
+            rows,
+            col_step: (ax, ay),
+            row_step: (bx, by),
+        } = r.array;
+        let det = ax * by - ay * bx;
+        let along = |(sx, sy): (f64, f64)| (x * sx + y * sy) / (sx * sx + sy * sy);
+        let (col, row) = if rows == 1 {
+            (along((ax, ay)), 0.0)
+        } else if cols == 1 {
+            (0.0, along((bx, by)))
+        } else {
+            ((x * by - y * bx) / det, (y * ax - x * ay) / det)
+        };
+        // Steps of no length give no number, and that is the first copy.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped
+        let nth = |v: f64, n: u32| v.round().clamp(0.0, f64::from(n.saturating_sub(1))) as u32;
+        Self {
+            cell: cell.to_owned(),
+            id: r.id,
+            col: nth(col, cols),
+            row: nth(row, rows),
+        }
+    }
+
+    /// The placement, and how the cell it places lies in the one that holds it. `None` when there is no
+    /// such copy any more.
+    #[must_use]
+    pub fn find<'a>(&self, layout: &'a Layout) -> Option<(&'a CellRef, Transform)> {
+        let r = layout.cell(&self.cell)?.cell_ref(self.id)?;
+        if self.col >= r.array.cols || self.row >= r.array.rows {
+            return None;
+        }
+        let (dx, dy) = r.array.offset(self.col, self.row);
+        Some((r, Transform::shift(dx, dy).then_inner(&r.transform)))
+    }
+}
+
 /// Shapes and placements are each kept in the order of their ids.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Cell {
@@ -346,14 +442,16 @@ pub struct Layout {
 const MAX_WARNINGS: usize = 200;
 
 impl Layout {
-    /// The id of `layer`, adding it on first use.
+    /// The id of `layer`, adding it on first use. Its numbers say which layer it is, whatever it is called, and
+    /// only a layer without numbers is known by its name.
     pub fn intern_layer(&mut self, layer: Layer) -> LayerId {
-        if let Some(id) = self.layer_index.get(&layer) {
+        let key = layer.key();
+        if let Some(id) = self.layer_index.get(&key) {
             return *id;
         }
         let id = LayerId(u32::try_from(self.layers.len()).unwrap_or(u32::MAX));
-        self.layers.push(layer.clone());
-        self.layer_index.insert(layer, id);
+        self.layers.push(layer);
+        self.layer_index.insert(key, id);
         id
     }
 

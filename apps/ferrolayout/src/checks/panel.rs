@@ -22,6 +22,8 @@ pub enum Asked {
         place: [f64; 4],
         marker: Option<usize>,
     },
+    /// Show this difference of the last LVS.
+    Difference(usize),
     /// Save this netlist to a file.
     SaveNetlist(String),
 }
@@ -77,7 +79,7 @@ const fn plural(n: usize) -> &'static str {
 }
 
 impl Checks {
-    pub fn show(&mut self, ui: &mut Ui, doc: &Document) -> Option<Asked> {
+    pub fn show(&mut self, ui: &mut Ui, doc: &Document, shown: Option<usize>) -> Option<Asked> {
         ui.horizontal(|ui| {
             for check in Check::ALL {
                 ui.selectable_value(&mut self.settings.check, check, check.label());
@@ -92,10 +94,7 @@ impl Checks {
             .auto_shrink([false, false])
             .show(ui, |ui| match self.settings.check {
                 Check::Drc => self.drc_results(ui, now),
-                Check::Lvs => {
-                    self.lvs_results(ui, now);
-                    None
-                }
+                Check::Lvs => self.lvs_results(ui, now, shown),
                 Check::Extraction => self.pex_results(ui, now),
             })
             .inner
@@ -316,7 +315,7 @@ impl Checks {
         asked
     }
 
-    fn lvs_results(&self, ui: &mut Ui, now: State) {
+    fn lvs_results(&self, ui: &mut Ui, now: State, shown: Option<usize>) -> Option<Asked> {
         let Some(found) = &self.lvs else {
             wrapped(
                 ui,
@@ -327,7 +326,7 @@ impl Checks {
                 )
                 .weak(),
             );
-            return;
+            return None;
         };
         let r = &found.report;
         let pass = r.status == LvsStatus::Match;
@@ -353,13 +352,26 @@ impl Checks {
             r.nets.schematic
         ));
         remarks(ui, &r.problems, &r.notes);
-        for d in r.differences.iter().take(LISTED) {
-            wrapped(ui, RichText::new(difference_text(d)));
+        let mut asked = None;
+        for (i, d) in r.differences.iter().take(LISTED).enumerate() {
+            if d.outlines.is_empty() {
+                wrapped(ui, RichText::new(difference_text(d)));
+                continue;
+            }
+            let on = shown == Some(i);
+            let row = Button::new(difference_text(d))
+                .wrap()
+                .selected(on)
+                .frame(on);
+            if ui.add(row).on_hover_text("Show it in the layout").clicked() {
+                asked = Some(Asked::Difference(i));
+            }
         }
         if count > LISTED {
             ui.weak(format!("The first {LISTED} of {count} are listed."));
         }
         log(ui, &r.log);
+        asked
     }
 
     fn pex_results(&self, ui: &mut Ui, now: State) -> Option<Asked> {

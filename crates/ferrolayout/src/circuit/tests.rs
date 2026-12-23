@@ -226,3 +226,95 @@ XM1 Y A VDD VDD pfet_01v8
     assert_eq!(tree.place("inv", &[], "XM1"), place(&["x1", "xi1"], "XM1"));
     assert!(same_device("M1[3]", "XM1_3") && !same_device("M1", "M11"));
 }
+
+#[test]
+fn placed_devices_tell_what_is_still_to_be_wired() -> Result {
+    // The inverter in two cells, named as its devices, with the wires between them cut.
+    let place = |whole: bool, wires: &[[i32; 4]]| -> Result<Probe> {
+        let mut l = inverter(whole)?;
+        l.rename_cell("top", "parts")?;
+        let top = l.create_cell("top")?;
+        for name in ["M1", "M2"] {
+            // Each device in a cell of its own: the other half of the drawing is cut away.
+            let half = format!("half_{name}");
+            let at = l.create_cell(&half)?;
+            let from = l.cell("parts").ok_or("no parts")?.clone();
+            let cell = l.cell_mut(at).ok_or("no cell")?;
+            let lower = name == "M1";
+            for s in from.shapes {
+                let y = match &s.kind {
+                    ShapeKind::Rect(a, b) => [a.y, b.y],
+                    _ => continue,
+                };
+                let kind = match (&s.kind, y[0] < 1000 && y[1] > 3000) {
+                    // Poly and the output wire run through both.
+                    (ShapeKind::Rect(a, b), true) => {
+                        let cut = |y: i32| if lower { y.min(1200) } else { y.max(2500) };
+                        let to = |p: &Point| Point {
+                            x: p.x,
+                            y: cut(p.y),
+                        };
+                        ShapeKind::Rect(to(a), to(b))
+                    }
+                    (kind, _) if lower == (y[1] < 2000) => kind.clone(),
+                    _ => continue,
+                };
+                cell.add_shape(s.layer, kind, None);
+            }
+            let cell = l.cell_mut(top).ok_or("no cell")?;
+            let id = cell.place(&half, Transform::default(), ArraySpec::single());
+            cell.cell_ref_mut(id).ok_or("no placement")?.name = Some(name.to_owned());
+        }
+        boxes(&mut l, "top", LI, wires)?;
+        let mut found = probe(&l, NETLIST)?;
+        found.unconnected.sort_by(|a, b| a.net.cmp(&b.net));
+        Ok(found)
+    };
+    let nets = |lines: &[Line]| lines.iter().map(|l| l.net.clone()).collect::<Vec<_>>();
+    let found = place(true, &[])?;
+    assert!(found.net("Y").is_some_and(|pieces| pieces.len() > 1));
+    assert_eq!(found.missing_nets, Vec::<String>::new());
+    assert_eq!(found.shorts, []);
+    let lines = found.unconnected;
+    assert_eq!(nets(&lines), ["A", "A", "Y"], "two gates below, one above");
+    let y = &lines[2];
+    assert!((y.from.1 - y.to.1).abs() > 1000.0 && y.from.0 > 400.0 && y.from.0 < 750.0);
+    let output = [480, 1000, 700, 3000];
+    let wired = place(true, &[output])?;
+    assert_eq!(nets(&wired.unconnected), ["A", "A"]);
+    assert_eq!(wired.shorts, []);
+
+    // From source to source: both supplies, and marked at that wire.
+    let short = [100, 600, 200, 4000];
+    let shorts = place(true, &[output, short])?.shorts;
+    let [one] = &shorts[..] else {
+        return Err(format!("{shorts:?}").into());
+    };
+    let mut names = one.nets.clone();
+    names.sort();
+    assert_eq!(names, ["VDD", "VSS"]);
+    assert!(one.place.x0 >= 100.0 && one.place.x1 <= 200.0, "{one:?}");
+    Ok(())
+}
+
+#[test]
+fn a_strip_marked_as_resistors_joins_nothing() -> Result {
+    let mut l = Layout::new("test", 0.001)?;
+    l.create_cell("top")?;
+    boxes(&mut l, "top", POLY, &[[0, 0, 1400, 200]])?;
+    // The two marks of poly resistors: of a drawn one, and of the strip in a tie cell.
+    boxes(&mut l, "top", (66, 13), &[[300, -50, 500, 250]])?;
+    boxes(&mut l, "top", (66, 15), &[[900, -50, 1100, 250]])?;
+    for (x, text) in [(15, "LO"), (615, "MID"), (1215, "VSS")] {
+        boxes(&mut l, "top", CONTACT, &[[x, 15, x + 170, 185]])?;
+        boxes(&mut l, "top", LI, &[[x, 0, x + 170, 200]])?;
+        label(&mut l, text, x + 80, 100)?;
+    }
+    let netlist = ".subckt tie LO VSS\n\
+        R1 LO MID sky130_fd_pr__res_generic_po W=0.2 L=0.2\n\
+        R2 MID VSS sky130_fd_pr__res_generic_po W=0.2 L=0.2\n.ends\n";
+    let found = probe(&l, netlist)?;
+    assert_eq!(found.shorts, []);
+    assert_eq!(found.missing_devices, Vec::<String>::new());
+    Ok(())
+}

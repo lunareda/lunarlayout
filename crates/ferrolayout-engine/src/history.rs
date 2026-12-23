@@ -83,6 +83,16 @@ impl History {
         self.at = self.steps.len() - 1;
     }
 
+    /// Go back to the steps of `before` and take another way from there. No number is used again.
+    pub fn join(&mut self, before: &Self, way: impl FnOnce(&mut Self)) {
+        let next_id = self.next_id;
+        *self = Self {
+            next_id,
+            ..before.clone()
+        };
+        way(self);
+    }
+
     pub fn undo(&mut self) -> Option<&Step> {
         self.at = self.at.checked_sub(1)?;
         self.steps.get(self.at)

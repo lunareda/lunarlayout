@@ -5,6 +5,7 @@
 //! the PDKs' own rule decks, some with a little to spare.
 
 use super::builtin::Profile;
+use super::passives::short;
 
 type Gds = (i32, i32);
 
@@ -284,8 +285,8 @@ impl Profile {
     /// How `model` is drawn, by its name in a netlist.
     #[must_use]
     pub fn transistor(&self, model: &str) -> Option<&'static Transistor> {
-        let model = model.to_ascii_lowercase();
-        let short = model.strip_prefix("sky130_fd_pr__").unwrap_or(&model);
-        self.transistors.iter().find(|t| t.models.contains(&short))
+        let model = short(model);
+        let mut all = self.transistors.iter();
+        all.find(|t| t.models.contains(&model.as_str()))
     }
 }

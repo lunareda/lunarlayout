@@ -271,11 +271,11 @@ pub(super) fn add_instance(work: &mut Work, params: &Value) -> Result<Value, Edi
     }
     let mut out = describe(state, id)?;
     if let (Some(brought), Some(o)) = (brought, out.as_object_mut()) {
-        let renamed = brought.renamed.iter();
-        let renamed = renamed.map(|(name, now)| json!({ "name": name, "now": now }));
-        let renamed: Value = renamed.collect();
         o.insert("copied".to_owned(), json!(brought.copied));
-        o.insert("renamed".to_owned(), renamed);
+        o.insert(
+            "renamed".to_owned(),
+            super::library::renamed(&brought.renamed),
+        );
     }
     Ok(out)
 }
@@ -343,7 +343,7 @@ fn angle_of(t: &Transform) -> f64 {
     angle.rem_euclid(360.0)
 }
 
-fn describe(state: &State, id: ItemId) -> Result<Value, EditError> {
+pub(super) fn describe(state: &State, id: ItemId) -> Result<Value, EditError> {
     let cell = state.current()?;
     if let Some(shape) = cell.shape(id) {
         return Ok(shape_json(&state.layout, shape));

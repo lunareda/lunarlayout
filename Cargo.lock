@@ -460,6 +460,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9d297deb1925b89f2ccc13d7635fa0714f12c87adce1c75356b39ca9b7178567"
 
 [[package]]
+name = "base64"
+version = "0.22.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
+
+[[package]]
 name = "bit-set"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1108,7 +1114,7 @@ dependencies = [
 
 [[package]]
 name = "ferrolayout"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "i_overlay",
  "miniz_oxide 0.8.9",
@@ -1119,7 +1125,7 @@ dependencies = [
 
 [[package]]
 name = "ferrolayout-app"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "eframe",
  "egui",
@@ -1136,7 +1142,7 @@ dependencies = [
 
 [[package]]
 name = "ferrolayout-egui"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "egui",
  "ferrolayout",
@@ -1147,8 +1153,9 @@ dependencies = [
 
 [[package]]
 name = "ferrolayout-engine"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
+ "base64 0.22.1",
  "ferrolayout",
  "serde_json",
  "thiserror 2.0.21",
@@ -1156,7 +1163,7 @@ dependencies = [
 
 [[package]]
 name = "ferrolayout-verify"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ferrolayout",
  "serde",
@@ -2792,7 +2799,7 @@ version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b91f7eff05f748767f183df4320a63d6936e9c6107d97c9e6bdd9784f4289c94"
 dependencies = [
- "base64",
+ "base64 0.21.7",
  "bitflags 2.13.2",
  "serde",
  "serde_derive",
@@ -4226,7 +4233,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "yoke"

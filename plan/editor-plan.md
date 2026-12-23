@@ -38,6 +38,29 @@ If gate 1 or 3 fails on 28 December, FerroSchem ships with `v0.1.1` and the edit
 Drop from the end: slice 6, then slice 5, then the less used tools of slice 3. Slices 1, 2 and 4 are
 the release. Quality of an earlier slice is never traded for a later one.
 
+## Second part, added on 23 December
+The aim: nobody needs another program to draw a layout. The final DRC, LVS and extraction stay with Magic,
+KLayout and Netgen, whose rule files fabs and the community trust.
+
+| # | Feature | State |
+|---|---|---|
+| 1 | FerroSchem asks before it replaces a schematic file that another program changed | Done |
+| 2 | Copy and paste between cells and files, group and ungroup | Done |
+| 3 | `Place missing devices` also takes cells from the PDK's libraries | Done |
+| 4 | Lines that show what is still to be wired | Done |
+| 5 | Guard rings | Done |
+| 6 | Edit a cell in place | Done |
+| 7 | Resistors and capacitors drawn by size, bipolar transistors from the libraries | Done |
+| 8 | LVS differences shown on the drawing | Done |
+| 9 | Changed devices found and updated from the schematic | Done |
+| 10 | Scripts and assistants edit layouts in FerroSchem, with review | Done |
+
+After these, if there is time: shorts marked while drawing, and "Make a subcircuit from the selection" with its
+reverse in the schematic. New features stop on 27 December; 28 December is for the full tests and the tag.
+
 ## After the release
-Parameterised cells, OASIS, schematic-driven routing, GPU drawing, 2.5D and 3D views
-([visual-plan.md](./visual-plan.md)).
+- **January:** Live LVS, that is differences from the schematic marked while drawing.
+- **February:** help with wiring, matched patterns, the cost of a wire (resistance and capacitance) while it is
+  drawn, comparing two layouts by eye, and more for scripts and assistants.
+- **Then:** OASIS, fill and density, antenna help, faster drawing of big layouts, 2.5D and 3D views
+  ([visual-plan.md](./visual-plan.md)).

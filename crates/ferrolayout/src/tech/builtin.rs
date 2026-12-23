@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+use super::passives::{self, Capacitor, Resistor};
 use super::rules::{self, ViaRule, WireRule};
 use super::transistors::{self, Transistor};
 use super::{Doping, LayerRole, LayerTech, TechMap};
@@ -63,6 +64,8 @@ pub struct Profile {
     pub(super) wires: &'static [WireRule],
     pub(super) vias: &'static [ViaRule],
     pub(super) transistors: &'static [Transistor],
+    pub(super) resistors: &'static [Resistor],
+    pub(super) capacitors: &'static [Capacitor],
 }
 
 impl std::fmt::Debug for Profile {
@@ -164,6 +167,8 @@ const SKY130: Profile = Profile {
     wires: rules::SKY130_WIRES,
     vias: rules::SKY130_VIAS,
     transistors: transistors::SKY130,
+    resistors: passives::SKY130_RESISTORS,
+    capacitors: passives::SKY130_CAPACITORS,
 };
 
 const GF180: Profile = Profile {
@@ -205,6 +210,8 @@ const GF180: Profile = Profile {
     wires: rules::GF180_WIRES,
     vias: rules::GF180_VIAS,
     transistors: transistors::GF180,
+    resistors: passives::GF180_RESISTORS,
+    capacitors: passives::GF180_CAPACITORS,
 };
 
 const SG13G2: Profile = Profile {
@@ -252,6 +259,8 @@ const SG13G2: Profile = Profile {
     wires: rules::SG13G2_WIRES,
     vias: rules::SG13G2_VIAS,
     transistors: transistors::SG13G2,
+    resistors: passives::SG13G2_RESISTORS,
+    capacitors: passives::SG13G2_CAPACITORS,
 };
 
 pub const PROFILES: [&Profile; 3] = [&SKY130, &GF180, &SG13G2];

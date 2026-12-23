@@ -255,3 +255,26 @@ fn the_example_inverter_can_be_drawn() -> Result {
     assert!(shapes(&mut e, "66/44")?.as_array().map(Vec::len) >= Some(11));
     Ok(())
 }
+
+#[test]
+fn a_guard_ring_goes_around_what_is_selected_and_keeps_its_distance() -> Result {
+    let mut e = Editor::blank("new", "top", Some("sky130A"))?;
+    let netlist = ".subckt top a b\nXM1 d g s b sky130_fd_pr__nfet_01v8 W=2 L=1\n.ends\n";
+    let none = e.execute("layout.ring.add", &json!({}));
+    assert!(none.is_err(), "nothing is selected");
+    e.execute("layout.devices.place", &json!({ "netlist": netlist }))?;
+    let inside = e.selection_box().ok_or("no device")?;
+    let done = e.execute(
+        "layout.ring.add",
+        &json!({ "kind": "well_ring", "rows": 2 }),
+    )?;
+    assert_eq!(done["selected"].as_array().map(Vec::len), Some(1), "{done}");
+    let ring = e.selection_box().ok_or("no ring")?;
+    assert!(ring.x0 < inside.x0 && ring.y1 > inside.y1);
+    // Nothing of it but its implants and marks is over the device.
+    let found = e.execute("layout.check", &json!({}))?;
+    assert_eq!(found["count"], 0, "{found}");
+    let bad = e.execute("layout.ring.add", &json!({ "gap": -3 }));
+    assert!(bad.is_err(), "it does not fit inside");
+    Ok(())
+}

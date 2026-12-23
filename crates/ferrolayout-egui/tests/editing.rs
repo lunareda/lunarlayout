@@ -5,10 +5,13 @@ use std::sync::Arc;
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2};
 use ferrolayout::circuit::{Picked, Probe};
-use ferrolayout::{Layout, ShapeKind, WriteOptions, write_gds};
+use ferrolayout::{
+    DisplayItem, DisplayOptions, Layout, ShapeKind, Step, WriteOptions, build_surroundings,
+    write_gds,
+};
 use ferrolayout_egui::{
     CellAsk, Click, EditTool, HierarchyPanelState, LayoutView, LayoutViewState, Mark,
-    NoopControlSink, Object, cell_tree, layer_list, place_devices,
+    NoopControlSink, Object, cell_tree, layer_list, place_devices, update_devices,
 };
 use ferrolayout_engine::Editor;
 use ferrolayout_verify::CellLibraries;
@@ -94,9 +97,7 @@ impl Screen {
         });
         for c in commands {
             let done = self.editor.execute(c.id, &c.params)?;
-            if c.id == "layout.instance.add" {
-                self.view.cell_placed(&done);
-            }
+            self.view.command_done(c.id, &done);
         }
         Ok(())
     }
@@ -302,6 +303,62 @@ fn a_double_click_opens_the_cell_below_it() -> Result {
 }
 
 #[test]
+fn a_cell_is_edited_where_it_is_placed() -> Result {
+    let mut s = Screen::new()?;
+    for (id, params) in [
+        ("layout.cell.open", json!({ "name": "via" })),
+        (
+            "layout.shape.add",
+            json!({ "layer": "68/20", "rect": [0, 0, 4, 2] }),
+        ),
+        ("layout.cell.open", json!({ "name": "top" })),
+        (
+            "layout.instance.add",
+            json!({ "of": "via", "at": [10, 0], "angle": 90, "cols": 3, "dx": 5 }),
+        ),
+        (
+            "layout.shape.add",
+            json!({ "layer": "68/20", "rect": [0, 0, 1, 1] }),
+        ),
+    ] {
+        s.editor.execute(id, &params)?;
+    }
+    s.view.fit();
+    s.frame(vec![])?;
+    // Nothing moves on screen when the second copy is opened: a place in it is still there, in its own
+    // coordinates, which are turned.
+    let place = s.at(14.0, 3.0)?;
+    for pressed in [true, false, true, false] {
+        s.button(place, pressed, Modifiers::NONE)?;
+    }
+    assert_eq!(s.editor.cell(), "via");
+    s.frame(vec![Event::PointerMoved(place)])?;
+    let (x, y) = s.hover_um.ok_or("the pointer is not over the view")?;
+    assert!((x - 3.0).abs() < 0.05 && (y - 1.0).abs() < 0.05, "{x} {y}");
+    // What was drawn in the cell is in every copy, and Up leads back.
+    s.editor.execute(
+        "layout.shape.add",
+        &json!({ "layer": "68/20", "rect": [0, 3, 1, 4] }),
+    )?;
+    s.frame(vec![])?;
+    let layout = s.editor.layout();
+    let step = Step::near(
+        "top",
+        &layout.cell("top").ok_or("no top")?.refs[0],
+        (9e3, 2e3),
+        (14e3, 3e3),
+    );
+    let options = DisplayOptions::default();
+    let list = build_surroundings(layout, s.editor.hierarchy(), &[step], "via", &options);
+    let around = list.ok_or("the way is there")?.items;
+    assert_eq!(around.len(), 1 + 2 * 2, "the box and both other copies");
+    // The copy to the left in the layout is above in the turned cell.
+    let above = |i: &DisplayItem| matches!(i, DisplayItem::Polygon { points, .. } if points.contains(&(0.0, 5000.0)));
+    assert!(around.iter().any(above), "{around:?}");
+    Ok(())
+}
+
+#[test]
 fn a_wire_is_drawn_through_two_layers_and_areas_are_painted_and_erased() -> Result {
     let mut s = Screen::new()?;
     s.editor
@@ -425,11 +482,28 @@ XM2 out Y VSS VSS sky130_fd_pr__nfet_01v8 L=0.15 W=2
     s.frame(vec![])?;
     let found = |s: &Screen| s.view.probe.result()?.ok().map(Probe::counts);
     assert_eq!(found(&s), Some([(0, 2), (0, 4)]));
-    place_devices(&mut s.view);
+    place_devices(&mut s.view, &s.editor);
+    s.frame(vec![])?;
+    // The libraries of the PDK are looked for first. There are none here, and that does not stop it.
+    assert_eq!(found(&s).map(|c| c[0]), Some((0, 2)));
+    let files = s.files.clone();
+    for ask in std::mem::take(&mut s.asks) {
+        let answer = ask.answer(files.as_ref()).ok_or("nobody picks a file")?;
+        s.view.answer_cells(answer);
+    }
     // The command, and then the layout after it.
     s.frame(vec![])?;
     s.frame(vec![])?;
     assert_eq!(found(&s).map(|c| c[0]), Some((2, 2)));
+    let wires = |s: &Screen| -> Option<Vec<String>> {
+        let probe = s.view.probe.result()?.ok()?;
+        let nets = probe.unconnected.iter();
+        Some(nets.map(|l| l.net.to_ascii_lowercase()).collect())
+    };
+    // The output of one drives the gate of the other, and both share the ground.
+    let to_do = wires(&s).ok_or("no answer")?;
+    assert!(to_do.iter().filter(|n| *n == "y").count() == 1, "{to_do:?}");
+    assert!(to_do.iter().all(|n| n == "y" || n == "vss"), "{to_do:?}");
 
     // The schematic asks where M2 is, and the view goes there: its middle is that of the view.
     let m2 = Object::Device("M2".to_owned());
@@ -503,5 +577,69 @@ fn a_cell_of_a_picked_file_is_placed_when_it_was_read() -> Result {
     let cells = &s.editor.layout().cells;
     let cells: Vec<_> = cells.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(cells, ["via", "top", "via_2", "inv"]);
+    Ok(())
+}
+
+#[test]
+fn what_is_copied_is_pasted_with_a_click_and_made_a_cell() -> Result {
+    let mut s = Screen::new()?;
+    s.key(Key::B, Modifiers::NONE)?;
+    s.drag((1.0, 1.0), (3.0, 2.0), Modifiers::NONE)?;
+    s.key(Key::V, Modifiers::NONE)?;
+    let clip = s.editor.clip()?;
+    s.editor
+        .execute("layout.cell.open", &json!({ "name": "via" }))?;
+    s.frame(vec![Event::Paste("a text of another program".into())])?;
+    assert_ne!(s.view.edit.tool, EditTool::Paste);
+    s.at(5.0, 5.0)?;
+    s.frame(vec![Event::Paste(clip)])?;
+    assert_eq!(s.view.edit.tool, EditTool::Paste);
+    s.key(Key::Q, Modifiers::NONE)?;
+    s.click(5.0, 5.0)?;
+    assert_eq!(s.view.edit.tool, EditTool::Select);
+    assert_eq!(s.shapes(), [vec![(40, 50), (50, 70)]]);
+    s.key(Key::G, Modifiers::COMMAND)?;
+    assert!(s.shapes().is_empty() && s.editor.layout().cell("group_1").is_some());
+    s.key(Key::G, Modifiers::COMMAND | Modifiers::SHIFT)?;
+    assert_eq!(s.shapes(), [vec![(40, 50), (50, 70)]]);
+    Ok(())
+}
+
+#[test]
+fn a_device_is_drawn_by_its_size_and_follows_the_schematic() -> Result {
+    let mut s = Screen::new()?;
+    s.editor = Editor::blank("test", "top", Some("sky130A"))?;
+    s.view = LayoutViewState::new();
+    s.frame(vec![])?;
+    s.view.set_edit_tool(EditTool::Device);
+    s.click(1.0, 1.0)?;
+    let cell = |s: &Screen| s.editor.open_cell().map(|c| c.refs[0].cell.clone());
+    assert_eq!(cell(&s).as_deref(), Some("nfet_01v8_w1_l0p15_nf1"));
+
+    let id = s.editor.open_cell().ok_or("no cell")?.refs[0].id.0;
+    let name = json!({ "id": id, "name": "XM1" });
+    s.editor.execute("layout.instance.set", &name)?;
+    let netlist = ".subckt top d g s b\nXM1 d g s b sky130_fd_pr__nfet_01v8 w=2 l=0.15\n.ends\n";
+    s.view.probe.set_netlist(Some(&Arc::from(netlist)), None);
+    s.view.probe.keep_listed(true);
+    for _ in 0..3 {
+        s.frame(vec![])?;
+    }
+    let changed = |s: &Screen| match s.view.probe.result() {
+        Some(Ok(p)) => Some(p.changed.len()),
+        _ => None,
+    };
+    assert_eq!(changed(&s), Some(1));
+    update_devices(&mut s.view, &s.editor);
+    for _ in 0..4 {
+        for ask in std::mem::take(&mut s.asks) {
+            if let Some(answer) = ask.refuse("no PDK here") {
+                s.view.answer_cells(answer);
+            }
+        }
+        s.frame(vec![])?;
+    }
+    assert_eq!(cell(&s).as_deref(), Some("nfet_01v8_w2_l0p15_nf1"));
+    assert_eq!(changed(&s), Some(0));
     Ok(())
 }

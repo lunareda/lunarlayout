@@ -59,10 +59,10 @@ pub use hierarchy::{HierarchyPanelState, cell_tree};
 pub use layers::{LayerPanelState, layer_list, layer_list_with_counts};
 pub use look::DisplayMode;
 pub use ruler::{Ruler, RulerState};
-pub use schematic::{devices_placed, place_devices, schematic_list};
+pub use schematic::{place_devices, schematic_list, update_devices};
 pub use stipple::StippleAtlas;
 pub use view::{
-    AnalysisState, Angles, CellAnswer, CellAsk, Click, CrossProbe, EditState, EditTool,
-    LayoutCommand, LayoutView, LayoutViewResponse, LayoutViewState, LiveDrc, Mark, Object, Placing,
-    SectionState, ViaChoice, cell_tools, edit_tools, item_panel,
+    AnalysisState, Angles, CellAnswer, CellAsk, Click, CrossProbe, DifferencePlace, Differences,
+    EditState, EditTool, LayoutCommand, LayoutView, LayoutViewResponse, LayoutViewState, LiveDrc,
+    Mark, Object, Placing, SectionState, ViaChoice, cell_tools, edit_tools, item_panel,
 };

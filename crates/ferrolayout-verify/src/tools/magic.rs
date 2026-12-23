@@ -154,6 +154,8 @@ pub(crate) fn findings(out: &ToolOutput) -> Findings {
             // KLayout's own notes, stored as a cell that is not part of the layout.
             Some((cell, _)) if cell.starts_with("\"$$$CONTEXT_INFO$$$\"") => continue,
             Some((_, what)) if what.starts_with("Warning:") => continue,
+            // Nodes name nets and are nothing that is made.
+            Some((_, what)) if what.starts_with("NODE elements not supported") => continue,
             Some((cell, what)) if what.starts_with("Unknown layer/datatype") => {
                 let cell = cell.split(" (byte").next().unwrap_or(cell);
                 (

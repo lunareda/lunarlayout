@@ -99,6 +99,8 @@ impl FerroLayoutApp {
                 self.view.step_marker(&doc.markers, 1, dbu);
             }
         }
+        let to_open = self.view.difference_tools(ui, &mut NoopControlSink);
+        self.to_open = to_open.or(self.to_open.take());
         ui.separator();
         ui.checkbox(&mut self.show_layers, "Layers");
         ui.checkbox(&mut self.view.show_hierarchy, "Cells");

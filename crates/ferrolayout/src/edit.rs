@@ -90,6 +90,12 @@ impl Cell {
         self.refs.get_mut(i)
     }
 
+    /// Whether its file has elements in it that are never drawn, such as nodes.
+    #[must_use]
+    pub const fn has_undrawn(&self) -> bool {
+        !self.source.elements.is_empty()
+    }
+
     /// Take in everything of another cell.
     pub(crate) fn absorb(&mut self, other: Self) {
         for s in other.shapes {
@@ -171,6 +177,15 @@ impl Layout {
         self.check_new_name(name)?;
         self.add_cell(Cell::new(name));
         Ok(self.cells.len().saturating_sub(1))
+    }
+
+    /// `name`, or with a number behind it, such as `name_2`, when that is taken.
+    #[must_use]
+    pub fn free_name(&self, name: &str) -> String {
+        let taken = |n: &String| self.cell_index.contains_key(n);
+        let numbered = (2u32..).map(|n| format!("{name}_{n}"));
+        let mut names = std::iter::once(name.to_owned()).chain(numbered);
+        names.find(|n| !taken(n)).unwrap_or_default()
     }
 
     /// Rename a cell, and every placement of it.

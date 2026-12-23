@@ -15,6 +15,7 @@ use crate::{Pdk, VerifyError, magic};
 
 mod deck_netlist;
 mod klayout;
+mod places;
 
 pub use klayout::run_klayout_lvs;
 

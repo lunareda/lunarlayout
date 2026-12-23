@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use crate::LayoutError;
 use crate::hier::{Hierarchy, array_bbox, shape_bbox};
-use crate::model::{ArraySpec, BBox, CellRef, LayerId, Layout, Shape, ShapeKind, Transform};
+use crate::model::{ArraySpec, BBox, CellRef, LayerId, Layout, Shape, ShapeKind, Step, Transform};
 use crate::path::path_outline;
 
 /// What to include. Lengths are in database units of the shown cell.
@@ -72,10 +72,58 @@ pub fn build_display(
     let top = layout
         .cell_position(cell)
         .ok_or_else(|| LayoutError::NotFound(format!("no cell `{cell}` in the layout")))?;
+    Ok(walk(
+        layout,
+        hier,
+        options,
+        (top, Transform::default()),
+        None,
+    ))
+}
+
+/// List what is around the cell at the end of `path`, in the coordinates of that cell: all of the first cell
+/// of the path, but not the cell itself. `None` when the placements on the path are not there any more.
+#[must_use]
+pub fn build_surroundings(
+    layout: &Layout,
+    hier: &Hierarchy,
+    path: &[Step],
+    cell: &str,
+    options: &DisplayOptions,
+) -> Option<DisplayList> {
+    let mut out = DisplayList::default();
+    let mut inner = cell;
+    let mut at = Transform::default();
+    for step in path.iter().rev() {
+        let (r, place) = step.find(layout)?;
+        if r.cell != inner {
+            return None;
+        }
+        inner = &step.cell;
+        // From the cell that holds the placement to the one at the end.
+        at = at.then_inner(&place.inverse()?);
+        let top = layout.cell_position(inner)?;
+        let list = walk(layout, hier, options, (top, at), Some(step));
+        out.truncated |= list.truncated;
+        out.items.extend(list.items);
+    }
+    (!path.is_empty()).then_some(out)
+}
+
+/// List a cell placed at `at`, without the copy `without` of a placement in it.
+fn walk(
+    layout: &Layout,
+    hier: &Hierarchy,
+    options: &DisplayOptions,
+    (top, at): (usize, Transform),
+    without: Option<&Step>,
+) -> DisplayList {
+    let bbox = hier.bbox(top).map(|b| b.transformed(&at));
     let mut w = Walker {
         layout,
         hier,
         options,
+        without,
         max_items: match options.max_items {
             0 => DEFAULT_MAX_ITEMS,
             n => n,
@@ -85,12 +133,11 @@ pub fn build_display(
         queue: BinaryHeap::new(),
         missed: Vec::new(),
         out: DisplayList {
-            bbox: hier.bbox(top),
+            bbox,
             ..DisplayList::default()
         },
     };
-    let whole = w.out.bbox;
-    w.push(top, Transform::default(), 0, whole);
+    w.push(top, at, 0, bbox);
     while let Some(next) = w.queue.pop() {
         if !w.draw_cell(next.cell, &next.at, next.depth) {
             w.out.truncated = true;
@@ -101,7 +148,7 @@ pub fn build_display(
     if w.out.truncated {
         w.outline_missed();
     }
-    Ok(w.out)
+    w.out
 }
 
 /// A cell copy waiting to be drawn; the biggest comes out of the queue first.
@@ -141,6 +188,7 @@ struct Walker<'a> {
     layout: &'a Layout,
     hier: &'a Hierarchy,
     options: &'a DisplayOptions,
+    without: Option<&'a Step>,
     max_items: usize,
     visits: u64,
     seq: u64,
@@ -253,6 +301,10 @@ impl Walker<'_> {
         let Some(first) = self.hier.ref_bbox(self.layout, r) else {
             return true;
         };
+        let without = self.without.filter(|s| depth == 0 && s.id == r.id);
+        if without.is_some() && r.array.count() == 1 {
+            return true;
+        }
         let all = array_bbox(&first, r).transformed(at);
         if !self.visible(&all) {
             return true;
@@ -274,6 +326,9 @@ impl Walker<'_> {
                 if !self.go_on() {
                     self.missed.push(all);
                     return false;
+                }
+                if without.is_some_and(|s| (s.col, s.row) == (col, row)) {
+                    continue;
                 }
                 let (dx, dy) = r.array.offset(col, row);
                 let shift = Transform::shift(dx, dy);
@@ -305,7 +360,7 @@ impl Walker<'_> {
         let (Some(region), true) = (self.options.region, array.count() > 1) else {
             return full;
         };
-        let Some(region) = inverse(at).map(|inv| region.transformed(&inv)) else {
+        let Some(region) = at.inverse().map(|inv| region.transformed(&inv)) else {
             return full;
         };
         let upright = array.col_step.1 == 0.0 && array.row_step.0 == 0.0;
@@ -341,22 +396,6 @@ fn span(step: f64, n: u32, have: (f64, f64), want: (f64, f64)) -> (u32, u32) {
     let hi = (a.max(b).ceil() + 2.0).clamp(0.0, limit);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     (lo as u32, hi as u32)
-}
-
-fn inverse(t: &Transform) -> Option<Transform> {
-    let det = t.a * t.e - t.b * t.d;
-    if det == 0.0 || !det.is_finite() {
-        return None;
-    }
-    let (a, b, d, e) = (t.e / det, -t.b / det, -t.d / det, t.a / det);
-    Some(Transform {
-        a,
-        b,
-        c: -(a * t.c + b * t.f),
-        d,
-        e,
-        f: -(d * t.c + e * t.f),
-    })
 }
 
 #[cfg(test)]

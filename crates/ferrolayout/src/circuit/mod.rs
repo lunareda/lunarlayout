@@ -7,19 +7,25 @@
 //! - [`pair`]: which net and device of one is which of the other.
 //! - [`probe`]: all three together, for pointing at a net or device on one side and seeing it on the
 //!   other.
+//! - `changes`: which placed devices are not what the schematic asks for any more.
+//! - `shorts`: which nets the drawing joins though the schematic does not.
+//! - `wiring`: which pieces of the drawing are to be on one net and are not joined yet.
 //! - [`tree`]: the names of a sheet's nets and devices in the whole circuit.
 //!
 //! This is for finding one's way while drawing. Whether layout and schematic agree is for LVS to say:
 //! sizes, for one, are only used to tell devices apart.
 
+mod changes;
 pub mod extract;
 mod flat;
 pub mod pair;
 mod pieces;
 pub mod probe;
 mod reduce;
+mod shorts;
 pub mod spice;
 pub mod tree;
+mod wiring;
 
 #[cfg(test)]
 mod tests;
@@ -30,9 +36,12 @@ use crate::hier::Hierarchy;
 use crate::model::Layout;
 use crate::tech::builtin::Profile;
 
+pub use changes::{Changed, size_of};
 pub use pieces::Piece;
 pub use probe::{Picked, Probe};
+pub use shorts::Short;
 pub use tree::{Tree, same_device};
+pub use wiring::Line;
 
 /// `circuit` in the form in which circuits are compared: split transistors as one.
 #[must_use]
@@ -101,6 +110,9 @@ pub struct Part {
     pub fingers: u32,
     /// Devices the netlist writes as one.
     pub copies: u32,
+    /// The netlist gives it a size, so a cell of a library is not simply it.
+    #[serde(skip)]
+    pub sized: bool,
     /// Which of the devices found this part stands for.
     #[serde(skip)]
     pub(crate) members: Vec<usize>,
@@ -124,6 +136,7 @@ impl Part {
             model: String::new(),
             fingers: 1,
             copies: 1,
+            sized: false,
             members: Vec::new(),
         }
     }

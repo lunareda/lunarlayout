@@ -193,6 +193,45 @@ fn kind_of(letter: char, model: &str) -> Kind {
     Kind::Other(name)
 }
 
+/// What the name of a bipolar transistor's cell ends in, see [`cell_name_for`].
+const OF_DEVICE: &str = "_cell";
+
+/// What the cell `name` of a layout stands for in a netlist, in lower case. SkyWater's cells of bipolar
+/// transistors have an `rf_` in their names that its models have not.
+#[must_use]
+pub fn cell_key(name: &str) -> String {
+    let name = name.to_ascii_lowercase();
+    if !is_bipolar(&name) {
+        return name;
+    }
+    let name = name.strip_suffix(OF_DEVICE).unwrap_or(&name);
+    name.replace("__rf_", "__")
+}
+
+/// The name for the cell `name` of a library in a layout. LVS tools cannot tell a cell from the NPN
+/// transistor in it when both are called the same. A PNP cell they know by its name only.
+#[must_use]
+pub fn cell_name_for(name: &str) -> String {
+    if name.to_ascii_lowercase().contains("npn") && cell_key(name) == name.to_ascii_lowercase() {
+        format!("{name}{OF_DEVICE}")
+    } else {
+        name.to_owned()
+    }
+}
+
+/// Whether `name` is that of a bipolar transistor of a PDK, or of its cell.
+pub(super) fn is_bipolar(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.contains("npn") || name.contains("pnp")
+}
+
+/// Whether a cell of a PDK library may stand for a subcircuit of this name. Transistors, resistors and plate
+/// capacitors are drawn by their size; the libraries have only examples of them.
+#[must_use]
+pub fn is_library_cell(name: &str) -> bool {
+    matches!(kind_of('x', name), Kind::Other(_))
+}
+
 fn roles(kind: &Kind, count: usize) -> Vec<Role> {
     let first: &[Role] = match kind {
         Kind::Nmos | Kind::Pmos => &[Role::Channel, Role::Gate, Role::Channel],
@@ -336,7 +375,8 @@ impl<'a> Writer<'a> {
         let full = format!("{}{name}", at.prefix);
         let key = model.to_ascii_lowercase();
         let inner = self.netlist.subckts.get(&key).filter(|_| letter == 'x');
-        let whole = letter == 'x' && self.cells.contains(&key);
+        let cell = cell_key(model);
+        let whole = letter == 'x' && self.cells.contains(&cell);
         if let Some(subckt) = inner.filter(|_| !whole && at.depth < MAX_DEPTH) {
             let pins = subckt
                 .pins
@@ -353,11 +393,17 @@ impl<'a> Writer<'a> {
             return Ok(());
         }
         let kind = if whole {
-            Kind::Cell(key)
+            Kind::Cell(cell)
         } else {
             kind_of(letter, model)
         };
         let mut roles = roles(&kind, nets.len());
+        // No netlist describes a bipolar transistor, but all name its pins in this order.
+        if whole && inner.is_none() && is_bipolar(model) {
+            for (role, pin) in roles.iter_mut().zip(["c", "b", "e", "s"]) {
+                *role = Role::Named(pin.to_owned());
+            }
+        }
         if let Some(subckt) = inner.filter(|_| whole) {
             for (role, pin) in roles.iter_mut().zip(&subckt.pins) {
                 *role = Role::Named(pin.to_ascii_lowercase());
@@ -379,8 +425,17 @@ impl<'a> Writer<'a> {
         };
         self.out.parts.push(Part {
             names: vec![full],
-            width: size("w"),
-            length: size("l"),
+            width: size("w")
+                .or_else(|| size("r_width"))
+                .or_else(|| size("c_width")),
+            length: size("l")
+                .or_else(|| size("r_length"))
+                .or_else(|| size("c_length")),
+            sized: ["w", "l", "a", "p", "le", "we"]
+                .iter()
+                .any(|k| given(k).is_some())
+                || count(&["nx"]) > 1
+                || count(&["ny"]) > 1,
             fingers: count(&["nf", "ng"]),
             copies: count(&["m", "mult"]),
             model: model.to_ascii_lowercase(),

@@ -10,6 +10,25 @@ use super::super::LayoutViewState;
 use super::bar::{layer_list, name_of_key};
 use crate::chrome::ControlSink;
 
+/// The guard rings: as the command calls them, and in words.
+const RINGS: [(&str, &str, &str); 3] = [
+    (
+        "substrate",
+        "Substrate ring",
+        "P type, ties the substrate around N transistors",
+    ),
+    (
+        "well",
+        "Well ring",
+        "N type, with its well over all inside: ties the well of P transistors",
+    ),
+    (
+        "well_ring",
+        "Ring of N well",
+        "An N well around devices in the substrate, which keeps what goes on in it from the others",
+    ),
+];
+
 /// The fields of these tools.
 #[derive(Debug, Clone)]
 pub(super) struct ShapeForm {
@@ -22,6 +41,8 @@ pub(super) struct ShapeForm {
     into: Option<String>,
     size_um: f64,
     replace: bool,
+    ring: &'static str,
+    ring_rows: u32,
 }
 
 impl Default for ShapeForm {
@@ -35,6 +56,8 @@ impl Default for ShapeForm {
             into: None,
             size_um: 0.0,
             replace: false,
+            ring: RINGS[0].0,
+            ring_rows: 1,
         }
     }
 }
@@ -64,12 +87,37 @@ pub(super) fn selection_tools(
         return;
     };
     let items = editor.selection().len();
+    let placed = editor
+        .selection()
+        .iter()
+        .any(|id| cell.cell_ref(*id).is_some());
+    ui.horizontal_wrapped(|ui| {
+        let hint = "Move what is selected into a new cell, placed where it was (Cmd/Ctrl+G)";
+        if button(ui, sink, true, ("layout.group", "Make Cell", hint)) {
+            let name = state.edit.cell_name.trim();
+            let free = !name.is_empty() && editor.layout().cell(name).is_none();
+            let params = if free {
+                json!({ "name": name })
+            } else {
+                json!({})
+            };
+            state.edit.push("layout.cell.group", params);
+            state.edit.cell_name.clear();
+        }
+        let hint = "Put what the cell holds in its place, one level down (Shift+Cmd/Ctrl+G)";
+        if placed && button(ui, sink, true, ("layout.ungroup", "Take Apart", hint)) {
+            state.take_apart(editor);
+        }
+    });
     let shapes = editor
         .selection()
         .iter()
         .filter_map(|id| cell.shape(*id))
         .filter(|s| !matches!(s.kind, ShapeKind::Text { .. }))
         .count();
+    if editor.tech().is_some() && editor.has_gds_layers() {
+        ring_tools(ui, state, sink);
+    }
     if shapes > 1 {
         ui.horizontal_wrapped(|ui| {
             for (op, what) in [
@@ -176,6 +224,38 @@ pub(super) fn selection_tools(
             }
         });
     }
+}
+
+/// A guard ring around what is selected.
+fn ring_tools(ui: &mut Ui, state: &mut LayoutViewState, sink: &mut dyn ControlSink) {
+    ui.horizontal_wrapped(|ui| {
+        let form = &mut state.edit.shapes;
+        let shown = RINGS.iter().find(|(id, ..)| *id == form.ring);
+        let combo = ComboBox::from_id_salt("layout.ring_kind")
+            .selected_text(RichText::new(shown.map_or("", |r| r.1)).small())
+            .width(110.0)
+            .show_ui(ui, |ui| {
+                for (id, name, hint) in RINGS {
+                    ui.selectable_value(&mut form.ring, id, name)
+                        .on_hover_text(hint);
+                }
+            });
+        sink.register_rect("layout.ring_kind", combo.response.rect);
+        let r = ui
+            .add(
+                DragValue::new(&mut form.ring_rows)
+                    .speed(0.05)
+                    .range(1..=50)
+                    .suffix(" wide"),
+            )
+            .on_hover_text("Contacts side by side");
+        sink.register_rect("layout.ring_rows", r.rect);
+        let params = json!({ "kind": form.ring, "rows": form.ring_rows });
+        let hint = "Draw a guard ring around what is selected, as near as the PDK's rules allow";
+        if button(ui, sink, true, ("layout.ring", "Add Ring", hint)) {
+            state.edit.push("layout.ring.add", params);
+        }
+    });
 }
 
 /// A list of layers in a field that may stay empty.

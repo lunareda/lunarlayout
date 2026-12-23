@@ -43,6 +43,8 @@ pub struct LayoutViewStyle {
     pub axis: Color32,
     /// Box-zoom marquee and active selection highlight.
     pub accent: Color32,
+    /// Lines between what is still to be wired.
+    pub unconnected: Color32,
     /// Muted foreground for the scale bar and subtle labels.
     pub text_muted: Color32,
     /// Opacity of the layer fills, 0 to 255.
@@ -58,6 +60,7 @@ impl Default for LayoutViewStyle {
             grid: Color32::from_rgba_unmultiplied(140, 148, 162, 26),
             axis: Color32::from_rgba_unmultiplied(160, 170, 188, 72),
             accent: Color32::from_rgb(88, 166, 255),
+            unconnected: Color32::from_gray(225),
             text_muted: Color32::from_rgb(168, 176, 188),
             fill_alpha: 110,
         }

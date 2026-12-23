@@ -15,11 +15,20 @@ follow its rules. Layouts for other PDKs can be drawn too, without that help.
 ## From a schematic
 1. Turn on `Schematic`. In the FerroLayout app, choose the SPICE netlist of the schematic; in FerroSchem it
    is the open schematic.
-2. `Place missing devices` draws each transistor with its size, wells and ties, and places the cells that the
-   layout already has. The answer names what it left out: resistors, capacitors and bipolar transistors are
-   drawn by hand.
-3. Wire them. A click in the list shows a net or device in the drawing. The `Net` tool does the reverse: click a
+2. `Place missing devices` draws each transistor, resistor and capacitor with its size, wells and ties. Cells, such as
+   gates and bipolar transistors, come from the layout or else from the PDK's libraries. The answer names what
+   it left out and why.
+3. Wire them. Thin lines join the pins that the schematic connects and no wire does yet; each goes when its wire
+   is there. `Show what to wire` tells how many are left and hides them.
+   Where two nets touch by mistake, the drawing is marked `Short: A and VDD`; the button above the list goes from
+   one such place to the next. It goes by the pins of the placed devices; LVS has the last word.
+4. A click in the list shows a net or device in the drawing. The `Net` tool does the reverse: click a
    shape and its net or device is picked in the list, and in FerroSchem in the schematic.
+
+When the schematic changes later, the list marks the devices that are drawn in another size or kind as `(changed)`.
+`Update changed devices` draws them again where they stand. Wires stay as they are, so look at those of a
+device that grew. Devices that the schematic no longer has are named too; delete them yourself.
+A copy of a device is a device of its own: the name in the schematic stays with the first one.
 
 What is picked in FerroSchem's schematic is marked in the layout as well. Dock the layout at the side to see
 both, or use `Show in Schematic` from its tab.
@@ -34,6 +43,7 @@ both, or use `Show in Schematic` from its tab.
 | P | Path | Click along the way. U and D change to the layer above or below, with a via |
 | C | Via | Click to join two layers with as many cuts as fit |
 | T | Label | Click to name a net |
+| S | Device | Place a transistor, resistor or capacitor of the PDK in the size you type |
 | I | Cell | Place a cell of this layout, of the PDK's libraries or of another file |
 
 | Key | Action |
@@ -42,13 +52,21 @@ both, or use `Show in Schematic` from its tab.
 | Arrows | Move the selection by one step of the grid; with Shift by a bigger one |
 | Delete | Delete the selection, or the last corner of what is being drawn |
 | Ctrl/Cmd+A, D | Select all, copy beside |
+| Ctrl/Cmd+C, X, V | Copy, cut, paste. Paste also works in another cell, another layout and another window |
 | Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z | Undo, redo |
 | F, +, - | Show all, zoom in, zoom out |
 | R, N, X | Ruler, Net, Section |
 | Esc | Leave what is being drawn, then the tool |
 
 With several shapes selected, the panel beside the drawing aligns, spreads, merges, cuts and grows them.
+`Make Cell` puts the selection into a cell of its own, and `Take Apart` does the reverse. `Add Ring` draws a guard
+ring around the selection: a substrate ring for N transistors, a well ring for P transistors.
+A device that was drawn by its size keeps it: select it and type another width, length or number of gates.
 On a phone, one finger moves the view and two zoom; drag what is selected to move it.
+
+## Editing a cell in its place
+Double-click a placed cell to edit it where it stands, with the cells around it shown faintly. A change shows in every
+place where the cell is used. `Up` goes back. `Around` hides the surroundings.
 
 ## Cells from the PDK and from other files
 Take the Cell tool, open its list and type part of a name, such as `inv_1`. Each cell shows the library it is from. Pick
@@ -72,6 +90,9 @@ design.
   what is on screen, saved or not. The programs must be installed. In the browser they run through
   FerroSchem's `sim-bridge`.
 
+Click an LVS difference to see the device or net it is about in the drawing; `<` and `>` step through them. In FerroSchem
+the same difference can be shown on the schematic.
+
 Run the full DRC and LVS before you send a layout anywhere.
 
 ## Files
@@ -86,4 +107,5 @@ Run the full DRC and LVS before you send a layout anywhere.
   it is above 16 MiB or the browser stores nothing. Save that one before you close the page.
 
 ## Without a window
-Every edit is a command, for scripts and agents: see `ferrolayout --help`, and `layout.commands` for the list.
+Every edit is a command, for scripts and agents. In FerroSchem, scripts and the assistant can use them too: what the
+assistant proposes waits for your approval, and one undo takes a whole script back. For FerroLayout see `ferrolayout --help`, and `layout.commands` for the list.

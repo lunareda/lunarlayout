@@ -10,7 +10,9 @@ use std::sync::Arc;
 use egui::{Color32, Pos2, Rect, Shape, Stroke};
 use ferrolayout::BBox;
 use ferrolayout::circuit::extract::Extraction;
-use ferrolayout::circuit::{Circuit, Picked, Piece, Probe, Subject, probe, same_device};
+use ferrolayout::circuit::{
+    Circuit, Line, Picked, Piece, Probe, Short, Subject, probe, same_device,
+};
 use ferrolayout_engine::Editor;
 
 use super::{LayoutView, LayoutViewState};
@@ -27,6 +29,10 @@ const ROOM: f64 = 0.5;
 const MIN_ROOM: f64 = 0.5;
 /// Most pieces of one net or device drawn.
 const MAX_DRAWN: usize = 20_000;
+/// Most lines to what is still to be wired drawn.
+const MAX_LINES: usize = 5_000;
+/// The frame around a short is at least so big on screen.
+const MIN_SHORT_PX: f32 = 14.0;
 /// Pieces smaller than this on screen are left out.
 const MIN_PX: f32 = 0.7;
 
@@ -111,6 +117,8 @@ pub struct CrossProbe {
     marks: Vec<Mark>,
     /// The host shows a list of the schematic, so it is needed also with nothing marked.
     listed: bool,
+    /// Leave out the lines between what is still to be wired.
+    pub hide_lines: bool,
     /// To be shown on screen when it is known where it is.
     go_to: Option<Object>,
     /// Where the net tool clicked, and what is there.
@@ -207,6 +215,7 @@ impl CrossProbe {
     pub(super) fn for_another_layout(&self) -> Self {
         Self {
             count: self.count,
+            hide_lines: self.hide_lines,
             ..Self::default()
         }
     }
@@ -313,13 +322,20 @@ impl CrossProbe {
 
 impl LayoutViewState {
     /// Keep the schematic up to date with the layout, take in a click with the net tool and go where the
-    /// host asked to. Returns whether there is more to do.
-    pub(super) fn follow_schematic(&mut self, editor: &Editor, now: f64, rect: Rect) -> bool {
+    /// host asked to. Returns whether there is more to do. `editing` while the tools to draw are out.
+    pub(super) fn follow_schematic(
+        &mut self,
+        editor: &Editor,
+        editing: bool,
+        now: f64,
+        rect: Rect,
+    ) -> bool {
         if std::mem::take(&mut self.probe.drop_seed) {
             self.analysis.net_seed = None;
         }
         let p = &mut self.probe;
         let needed = p.listed
+            || (editing && !p.hide_lines)
             || !p.marks.is_empty()
             || p.go_to.is_some()
             || self.analysis.net_tool
@@ -347,13 +363,7 @@ impl LayoutViewState {
             if let Some(b) = probe::around(&pieces) {
                 let room =
                     (b.width().max(b.height()) * ROOM).max(MIN_ROOM / editor.layout().dbu_um);
-                let grown = BBox {
-                    x0: b.x0 - room,
-                    y0: b.y0 - room,
-                    x1: b.x1 + room,
-                    y1: b.y1 + room,
-                };
-                self.fit_to(grown, rect, 1.0);
+                self.fit_to(b.grown(room), rect, 1.0);
                 self.highlight = None;
                 return true;
             }
@@ -396,6 +406,11 @@ fn picked_text(picked: &Picked) -> String {
     }
 }
 
+pub(crate) fn short_text(short: &Short) -> String {
+    let [a, b] = &short.nets;
+    format!("Short: {a} and {b}")
+}
+
 impl LayoutView<'_> {
     /// Mark what is picked on either side. Returns what it is in words.
     pub(super) fn paint_probe(
@@ -405,6 +420,10 @@ impl LayoutView<'_> {
         state: &LayoutViewState,
     ) -> Option<String> {
         let probe = state.probe.found()?;
+        if !state.probe.hide_lines && (state.probe.listed || self.editor.is_some()) {
+            self.paint_unconnected(painter, rect, state, probe);
+            self.paint_shorts(painter, rect, state, probe);
+        }
         let mut missing = Vec::new();
         for mark in &state.probe.marks {
             let pieces = state.probe.pieces(&mark.object);
@@ -437,6 +456,73 @@ impl LayoutView<'_> {
             };
             format!("Not in the layout yet: {}{more}", some.join(", "))
         })
+    }
+
+    /// Lines between what is still to be wired; those of a marked net stand out.
+    fn paint_unconnected(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        state: &LayoutViewState,
+        probe: &Probe,
+    ) {
+        let view = state.visible(rect);
+        let in_view = |l: &&Line| {
+            let (a, b) = (l.from, l.to);
+            let around = BBox {
+                x0: a.0.min(b.0),
+                y0: a.1.min(b.1),
+                x1: a.0.max(b.0),
+                y1: a.1.max(b.1),
+            };
+            around.touches(&view)
+        };
+        let marked = |net: &str| {
+            let is = |m: &&Mark| matches!(&m.object, Object::Net(n) if n.eq_ignore_ascii_case(net));
+            state.probe.marks.iter().find(is)
+        };
+        for line in probe.unconnected.iter().filter(in_view).take(MAX_LINES) {
+            let (width, color) = match marked(&line.net) {
+                Some(mark) => (2.0, mark.color.unwrap_or(self.style.accent)),
+                None => (1.0, self.style.unconnected),
+            };
+            let ends = [line.from, line.to].map(|p| state.to_screen(rect, p));
+            painter.line_segment(ends, Stroke::new(width, color));
+            for end in ends {
+                painter.circle_filled(end, width + 1.0, color);
+            }
+        }
+    }
+
+    /// A frame where two nets are one, with their names.
+    fn paint_shorts(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        state: &LayoutViewState,
+        probe: &Probe,
+    ) {
+        let stroke = Stroke::new(2.0_f32, self.style.marker);
+        let font = egui::TextStyle::Small.resolve(&painter.ctx().style());
+        for short in &probe.shorts {
+            let b = short.place;
+            let place = Rect::from_two_pos(
+                state.to_screen(rect, (b.x0, b.y0)),
+                state.to_screen(rect, (b.x1, b.y1)),
+            );
+            let small = (egui::vec2(MIN_SHORT_PX, MIN_SHORT_PX) - place.size()) / 2.0;
+            let place = place.expand2(small.max(egui::Vec2::ZERO));
+            if !place.intersects(rect) {
+                continue;
+            }
+            painter.rect_stroke(place, 0.0, stroke, egui::StrokeKind::Outside);
+            let text = short_text(short);
+            let text = painter.layout_no_wrap(text, font.clone(), self.style.marker);
+            let at = place.right_top() + egui::vec2(6.0, 0.0);
+            let behind = Rect::from_min_size(at, text.size()).expand(2.0);
+            painter.rect_filled(behind, 2.0, self.style.background.gamma_multiply(0.85));
+            painter.galley(at, text, self.style.marker);
+        }
     }
 
     fn paint_pieces(

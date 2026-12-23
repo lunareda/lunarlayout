@@ -319,6 +319,7 @@ fn differences(found: &mut Details, db: &LvsDb, pair: &CircuitPair, netlist: &De
         (None, Some(l)) => l.clone(),
         (None, None) => String::new(),
     };
+    let layout_cell = pair.layout.as_deref().unwrap_or_default();
     let before = found.total;
     let differs = |p: &&Pair| p.status == PairStatus::Different;
 
@@ -343,7 +344,7 @@ fn differences(found: &mut Details, db: &LvsDb, pair: &CircuitPair, netlist: &De
             "connected to other nets, or another model".to_owned()
         };
         found.push(
-            &cell,
+            (&cell, layout_cell),
             if is_size {
                 DifferenceKind::Property
             } else {
@@ -371,7 +372,7 @@ fn differences(found: &mut Details, db: &LvsDb, pair: &CircuitPair, netlist: &De
     };
     for p in pair.nets.iter().filter(differs) {
         found.push(
-            &cell,
+            (&cell, layout_cell),
             DifferenceKind::Net,
             p.layout.map(|id| net(l, id)),
             p.schematic
@@ -391,7 +392,7 @@ fn differences(found: &mut Details, db: &LvsDb, pair: &CircuitPair, netlist: &De
     };
     for p in pair.pins.iter().filter(differs) {
         found.push(
-            &cell,
+            (&cell, layout_cell),
             DifferenceKind::Pin,
             p.layout.map(|id| pin(&l.pins, id)),
             p.schematic
@@ -417,7 +418,7 @@ fn differences(found: &mut Details, db: &LvsDb, pair: &CircuitPair, netlist: &De
             _ => (cell.clone(), None),
         };
         found.push(
-            &cell,
+            (&cell, layout_cell),
             DifferenceKind::Pin,
             Some(layout),
             schematic,
@@ -426,7 +427,7 @@ fn differences(found: &mut Details, db: &LvsDb, pair: &CircuitPair, netlist: &De
     }
     if found.total == before && pair.status == PairStatus::Different {
         found.push(
-            &cell,
+            (&cell, layout_cell),
             DifferenceKind::Device,
             pair.layout.clone(),
             pair.schematic.as_deref().map(|s| netlist.cell_name(s)),

@@ -7,6 +7,6 @@ drc euclidean on
 drc style drc(full)
 drc check
 drc catchup
-foreach {rule boxes} [drc listall why] { puts "DRC-ERROR $rule: [lindex $boxes 0]" }
+foreach {rule boxes} [drc listall why] { puts "DRC-ERROR $rule: [lrange $boxes 0 3]" }
 puts "DRC-DONE"
 quit -noprompt

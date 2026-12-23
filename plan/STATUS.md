@@ -2,16 +2,39 @@
 
 ## Active focus
 The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-plan.md),
-[ADR 0001](./adr/0001-layout-editor.md). All slices are done, and the version is 0.3.0.
+[ADR 0001](./adr/0001-layout-editor.md). All slices are done, and so are the ten features of its second part, tagged
+`v0.4.0`. FerroSchem is pinned to that tag.
 
-Tagged `v0.3.0` on 2026-12-23; FerroSchem is pinned to that tag.
+## `v0.4.0`: ten features for drawing without another program (2026-12-23, [ADR 0003](./adr/0003-devices-and-schematic.md))
+- **Clipboard** (`commands/clip.rs`): `layout.clip.copy` gives text that `layout.clip.paste` takes in any layout,
+  window or program. Cells come along; same name and contents are used again, as for library cells.
+  `layout.cell.group` and `ungroup` make a cell of the selection and the reverse.
+- **Devices by size** (`draw/`, `commands/device.rs`, `tech/{passives,generated}.rs`): transistors, resistors and
+  capacitors. The size is in the cell's name (`nfet_01v8_w1_l0p15_nf1`), so another size can be typed later.
+  Bipolar transistors are the PDKs' own cells.
+- **With the schematic** (`circuit/{wiring,shorts,changes}.rs`): lines for what is not wired, a mark where two nets touch
+  while you draw, devices whose size or kind
+  differs, and `layout.devices.update`, which exchanges them in place and removes sizes nothing uses any more.
+- **Guard rings** (`layout.ring.add`), **editing in place** (`view/edit/in_place.rs`).
+- **LVS differences on the drawing** (`checks/lvs/places.rs`): the names in the tool's report are looked up in its own
+  extracted netlist and in the schematic, and the shapes found from there.
+- **For hosts:** `LayoutViewState::command_done` replaces `cell_placed` and `devices_placed`; `place_devices` and
+  `update_devices` read the libraries first; `Editor::join_steps` and `changed_cells` let FerroSchem review and undo
+  what scripts and assistants do.
+- *Shorts checked:* no false one in 1,085 finished library cells, and each of 899 made on purpose was found
+  (`examples/library_wiring.rs`).
+- **Checked** on sky130A, gf180mcuD and ihp-sg13g2: `scripts/pdk-rules.sh` runs all rings, resistors and capacitors through
+  Magic and KLayout, and the resistors and capacitors through LVS with Netgen. `library-cells.sh`, `live-drc.sh`,
+  `roundtrip.sh` and `edit-files.sh` pass as before.
+- *Known limits:* the bipolar cells of gf180mcuD and IHP's `npn13G2` break rules of Magic's deck as the PDK
+  ships them. An update leaves wires alone; where a device that grew now touches one, the short is marked. A net that is only in
+  the schematic is shown by the devices that should be on it.
 
 ## `v0.3.0` (2026-12-23)
 - **Cells from the PDK's libraries and from other files** ([ADR 0002](./adr/0002-cells-from-other-files.md)): the
   Cell tool searches them, `layout.instance.add` takes `from`, `layout.library.find` lists them. Compared in
   KLayout for every cell of the 76 library files of the three PDKs (`scripts/library-cells.sh`, 21 s), and rows
   of placed cells pass the PDK's DRC (`scripts/pdk-rules.sh`). New API, hence `v0.3.0`.
-  *Next:* let `Place missing devices` take the schematic's cells from the libraries.
 - **Quit and Cmd+Q ask about unsaved work,** as closing the window does. The app has a Mac menu of its own for
   that (`apps/ferrolayout/src/mac_menu.rs`, with `muda`). Don't Save gives the work up for good.
 - *Known limit:* the Dock's Quit, logging out and shutting down do not ask, because catching them needs `unsafe`
@@ -99,7 +122,7 @@ Left to the full DRC:
   led to: extraction no longer counts a wire's capacitor with a remark behind it (`; **FLOATING`) as a
   device, and after a stopped or failed check the panel says that a listed result is from an earlier run.
 
-Known limits: an LVS difference is a line of text, not yet a place on the drawing (slice 6); a packed
+Known limits: a packed
 `.gds.gz` can be checked in the app, but not from the command line.
 
 ## Slice 3, layout tools (2026-12-22)
@@ -139,8 +162,7 @@ piece shorter than its width can differ from KLayout by a few nanometres at that
   with DRC, LVS and extraction on unsaved layouts.
 - Drawn on screen in the app, saved, and read back exactly by KLayout.
 
-Known limits: a double-click opens the cell itself, not in place among its surroundings; no paste from
-one cell into another; a turned label keeps its own direction; `.mag` layouts are only viewed, because
+Known limits: a turned label keeps its own direction; `.mag` layouts are only viewed, because
 their layers have no GDSII numbers.
 
 ## Slice 1, the safe core (2026-12-22)

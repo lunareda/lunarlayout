@@ -9,7 +9,7 @@ use super::Piece;
 use super::extract::{Drawn, Extraction};
 use super::pair::{name_key, pair};
 use super::reduce::reduce;
-use super::{Circuit, Kind, Subject, spice};
+use super::{Circuit, Kind, Role, Short, Subject, changes, shorts, spice, wiring};
 use crate::LayoutError;
 use crate::geom::Pt;
 use crate::model::{BBox, LayerId, Layout};
@@ -39,6 +39,8 @@ pub struct Probe {
     /// Pieces in the layout of each reduced net and part of the netlist.
     net_pieces: Vec<Vec<usize>>,
     part_pieces: Vec<Vec<usize>>,
+    /// The parts at each net of the netlist, other than by their body.
+    net_parts: Vec<Vec<usize>>,
     net_names: Vec<Vec<String>>,
     part_names: Vec<Vec<String>>,
     /// The devices in the placement with a device's name.
@@ -49,13 +51,21 @@ pub struct Probe {
     /// Devices of the netlist without a place, and nets.
     pub missing_devices: Vec<String>,
     pub missing_nets: Vec<String>,
+    /// Devices that are placed, but not as the schematic has them now.
+    pub changed: Vec<changes::Changed>,
+    /// Named placements that no device of the schematic belongs to.
+    pub extra: Vec<String>,
+    /// What the drawing joins though the schematic does not.
+    pub shorts: Vec<Short>,
+    /// What wires are still to join.
+    pub unconnected: Vec<wiring::Line>,
 }
 
-/// The cells of `layout` that can stand for a subcircuit, by name in lower case.
+/// The cells of `layout` that can stand for a subcircuit, by what a netlist calls them.
 #[must_use]
 pub fn cell_names(layout: &Layout, cell: &str) -> HashSet<String> {
     let others = layout.cells.iter().filter(|c| c.name != cell);
-    others.map(|c| c.name.to_ascii_lowercase()).collect()
+    others.map(|c| spice::cell_key(&c.name)).collect()
 }
 
 impl Probe {
@@ -85,12 +95,27 @@ impl Probe {
         netlist: &str,
         subckt: Option<&str>,
     ) -> Result<Circuit, LayoutError> {
+        Self::read_with(layout, cell, netlist, subckt, HashSet::new())
+    }
+
+    /// As [`Self::read`], with the subcircuits in `more`, in lower case, as cells that the layout may get.
+    ///
+    /// # Errors
+    /// As [`Self::read`].
+    pub fn read_with(
+        layout: &Layout,
+        cell: &str,
+        netlist: &str,
+        subckt: Option<&str>,
+        mut more: HashSet<String>,
+    ) -> Result<Circuit, LayoutError> {
+        more.extend(cell_names(layout, cell));
         let own = || {
             spice::subckts(netlist)
                 .contains(&cell.to_ascii_lowercase())
                 .then_some(cell)
         };
-        spice::read(netlist, subckt.or_else(own), &cell_names(layout, cell))
+        spice::read(netlist, subckt.or_else(own), &more)
     }
 
     /// Put both sides together.
@@ -102,6 +127,7 @@ impl Probe {
         let mut out = Self {
             net_pieces: vec![Vec::new(); a.nets.len()],
             part_pieces: vec![Vec::new(); a.parts.len()],
+            net_parts: vec![Vec::new(); a.nets.len()],
             net_names: a.nets.iter().map(|n| n.names.clone()).collect(),
             part_names: a.parts.iter().map(|p| p.names.clone()).collect(),
             net_of: vec![None; drawn.nets.len()],
@@ -115,6 +141,11 @@ impl Probe {
         for (i, part) in a.parts.iter().enumerate() {
             out.devices
                 .extend(part.names.iter().map(|n| (n.clone(), i)));
+            for (_, net) in part.pins.iter().filter(|(role, _)| *role != Role::Body) {
+                if let Some(list) = out.net_parts.get_mut(*net).filter(|l| l.last() != Some(&i)) {
+                    list.push(i);
+                }
+            }
         }
         let mut back: HashMap<usize, usize> = HashMap::new();
         for (i, partner) in pairs.nets.iter().enumerate() {
@@ -176,8 +207,55 @@ impl Probe {
                 *list = members;
             }
         }
-        out.drawn = drawn;
+        (out.changed, out.extra) = changes::find(schematic, &drawn);
+        let changed: HashSet<&str> = out.changed.iter().map(|c| c.device.as_str()).collect();
+        out.missing_devices
+            .retain(|d| !changed.contains(d.as_str()));
+        // Nets that became one in a split transistor do not tell which of them it is.
+        let mut only: Vec<Option<usize>> = vec![None; a.nets.len()];
+        for (i, to) in a_nets.iter().enumerate() {
+            if let (Some(slot), Some([_])) =
+                (only.get_mut(*to), a.nets.get(*to).map(|n| &n.names[..]))
+            {
+                *slot = Some(i);
+            }
+        }
+        let known = |net: usize| only.get(out.net_of.get(net).copied()??).copied()?;
+        let (claims, pins) = wiring::claims(schematic, &drawn, known);
+        out.shorts = shorts::find(schematic, &drawn, &pins, &a_nets);
+        out.unconnected = wiring::lines(schematic, &drawn, &claims);
+        out.take_claimed(&drawn, &claims, &a_nets);
+        out.drawn = Drawn {
+            source: None,
+            ..drawn
+        };
         out
+    }
+
+    /// Also count as a net's what only the devices placed for it tell: the comparison of both circuits finds
+    /// one part of a net at most while wires are still missing.
+    fn take_claimed(&mut self, drawn: &Drawn, claims: &wiring::Claims, reduced: &[usize]) {
+        for (net, parts) in drawn.islands.iter().enumerate() {
+            let on: HashSet<usize> = parts
+                .iter()
+                .filter_map(|part| claims.get(part))
+                .flatten()
+                .filter_map(|&to| reduced.get(to).copied())
+                .collect();
+            // One on several nets joins what is to be apart, and is none of them.
+            let (Some(slot @ None), 1, Some(&to)) =
+                (self.net_of.get_mut(net), on.len(), on.iter().next())
+            else {
+                continue;
+            };
+            *slot = Some(to);
+            if let Some(list) = self.net_pieces.get_mut(to) {
+                list.push(net);
+            }
+            if let Some(names) = self.net_names.get(to) {
+                self.missing_nets.retain(|n| !names.contains(n));
+            }
+        }
     }
 
     /// The shapes of net `name` of the netlist. `None` when it has no such net; empty when the net is
@@ -192,6 +270,15 @@ impl Probe {
                 .flatten()
                 .collect(),
         )
+    }
+
+    /// The outlines of the devices at net `name` of the netlist; as [`Self::net`].
+    #[must_use]
+    pub fn devices_at(&self, name: &str) -> Option<Vec<&Piece>> {
+        let at = *self.nets.get(&name.to_ascii_lowercase())?;
+        let parts = self.net_parts.get(at)?.iter();
+        let pieces = parts.filter_map(|&p| self.part_pieces.get(p)).flatten();
+        Some(pieces.filter_map(|&m| self.drawn.parts.get(m)).collect())
     }
 
     /// The outlines of device `name` of the netlist, with or without the `X` in front; as
@@ -309,6 +396,13 @@ impl Probe {
             .map(String::as_str)
             .collect();
         (self.devices.iter().map(|(n, _)| n.as_str()).collect(), nets)
+    }
+
+    /// Which metal `layer` is, from 1 up, and 0 for local interconnect; `None` for all that is no metal.
+    #[must_use]
+    pub fn metal(&self, layer: LayerId) -> Option<u8> {
+        let height = self.drawn.height.get(&layer).copied()?;
+        height.checked_sub(1)
     }
 
     #[must_use]

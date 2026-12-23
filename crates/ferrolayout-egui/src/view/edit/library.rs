@@ -27,6 +27,7 @@ use super::super::LayoutViewState;
 use super::EditState;
 use crate::chrome::ControlSink;
 use crate::controls::wrapped_list;
+use crate::schematic::{PLACE, UPDATE, devices_placed, devices_updated};
 
 /// Most cells shown of each part of the list; the filter finds the rest.
 const MAX_LISTED: usize = 200;
@@ -162,7 +163,19 @@ pub(super) struct Library {
     other_pdk: bool,
     /// Open the list in the next frame.
     open_list: bool,
+    placing: Option<Placing>,
     asks: Vec<CellAsk>,
+}
+
+/// The devices of a schematic are to be placed, as soon as the cells for them were read.
+#[derive(Debug, Clone)]
+struct Placing {
+    /// The command to run then.
+    command: &'static str,
+    /// What the command gets.
+    params: Value,
+    /// Cells still waited for, once it is known which.
+    cells: Option<Vec<(String, String)>>,
 }
 
 /// What was picked in the list.
@@ -283,6 +296,59 @@ impl Library {
 }
 
 impl EditState {
+    /// Run `command`, which places or updates the devices of a schematic. The libraries of the PDK are read
+    /// before, so that neither the window nor the command waits for them.
+    pub(crate) fn place_devices(&mut self, editor: &Editor, command: &'static str, params: Value) {
+        // Someone may have installed the PDK since the last try.
+        let library = &mut self.library;
+        if matches!(&library.libraries, Some((_, Read::Done(Err(_))))) {
+            library.libraries = None;
+        }
+        library.follow_pdk(editor);
+        library.placing = Some(Placing {
+            command,
+            params,
+            cells: None,
+        });
+        self.go_on_placing(editor);
+    }
+
+    /// Whether devices wait for their cells.
+    pub(crate) const fn is_placing(&self) -> bool {
+        self.library.placing.is_some()
+    }
+
+    /// Ask for the cells that are needed, or place the devices when all were read.
+    pub(in crate::view) fn go_on_placing(&mut self, editor: &Editor) {
+        let library = &mut self.library;
+        let Some(placing) = &mut library.placing else {
+            return;
+        };
+        if placing.cells.is_none() {
+            let text = |key: &str| placing.params.get(key).and_then(Value::as_str);
+            let needed = match &library.libraries {
+                Some((_, Read::Waiting)) => return,
+                // What cannot be read here, the command cannot read either; it says why.
+                Some((_, Read::Done(Ok(all)))) => editor
+                    .library_cells(text("netlist").unwrap_or(""), text("subckt"), all)
+                    .unwrap_or_default(),
+                _ => Vec::new(),
+            };
+            let asks = needed.iter().map(|(from, cell)| CellAsk::Cell {
+                pdk: pdk_of(editor),
+                from: from.clone(),
+                cell: cell.clone(),
+            });
+            library.asks.extend(asks);
+            placing.cells = Some(needed);
+        }
+        if placing.cells.as_ref().is_some_and(Vec::is_empty)
+            && let Some(placing) = library.placing.take()
+        {
+            self.push(placing.command, placing.params);
+        }
+    }
+
     /// The outline of the cell in hand around its origin, before it is turned.
     pub(super) fn place_outline(&self, editor: &Editor) -> Option<BBox> {
         if self.library.chosen.is_some() {
@@ -360,6 +426,10 @@ impl LayoutViewState {
                 }
             }
             CellAnswer::Cell { from, cell, found } => {
+                let waiting = library.placing.as_mut().and_then(|p| p.cells.as_mut());
+                if let Some(cells) = waiting {
+                    cells.retain(|(f, c)| (f, c) != (&from, &cell));
+                }
                 let chosen = library.chosen.as_mut();
                 if let Some(chosen) = chosen.filter(|c| c.from == from && c.cell == cell) {
                     chosen.tree = Read::Done(found.map(|tree| {
@@ -390,8 +460,20 @@ impl LayoutViewState {
         self.edit.library.found = None;
     }
 
-    /// Say it when `layout.instance.add` gave the cell another name than its file has. `result` is its answer.
-    pub fn cell_placed(&mut self, result: &Value) {
+    /// Show what a command did, where that is not seen on the drawing. The host calls this with the answer of
+    /// every command it ran for the view. Returns what to say beside the list of the schematic.
+    pub fn command_done(&mut self, id: &str, result: &Value) -> Option<String> {
+        match id {
+            "layout.instance.add" | "layout.clip.paste" => self.say_renamed(result),
+            PLACE => return Some(devices_placed(self, result)),
+            UPDATE => return Some(devices_updated(result)),
+            _ => {}
+        }
+        None
+    }
+
+    /// Say it when a cell got another name than where it is from.
+    fn say_renamed(&mut self, result: &Value) {
         let new = |name: &Value| {
             let copied = result.get("copied").and_then(Value::as_array);
             copied.is_some_and(|c| c.contains(name))

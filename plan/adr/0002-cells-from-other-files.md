@@ -34,7 +34,7 @@ the user's own earlier blocks, had to be brought in with another program.
 - New public API in all crates, so the version is `v0.3.0`.
 - Libraries that a PDK has only as Magic files (`sky130_ml_xx_hd`) are not listed.
 - A copy stays as it was when its library changes later. There is no link back to the file.
-- `Place missing devices` still places only cells that the layout has.
+- `Place missing devices` placed only cells that the layout has, until [ADR 0003](./0003-devices-and-schematic.md).
 
 ## Checked
 `scripts/library-cells.sh` inserts every cell of every library of sky130A, gf180mcuD and ihp-sg13g2 and compares it with

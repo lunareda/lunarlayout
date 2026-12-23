@@ -40,6 +40,7 @@ use thiserror::Error;
 
 // The folders are private; every module keeps its public path through these re-exports.
 pub mod circuit;
+pub mod compare;
 pub mod drc;
 pub mod edit;
 mod gdsii;
@@ -57,8 +58,9 @@ pub use readers::{gds, lyp, lyrdb, mag};
 use view::geom;
 pub use view::{devices, display, hier, markers, net, path, query, render, section};
 
+pub use compare::{CellChange, changed_cells};
 pub use devices::{Gate, Gates, find_gates};
-pub use display::{DisplayItem, DisplayList, DisplayOptions, build_display};
+pub use display::{DisplayItem, DisplayList, DisplayOptions, build_display, build_surroundings};
 pub use gds::{GdsLibrary, MAX_GDS_BYTES, parse_gds};
 pub use gdsii::Extras;
 pub use hier::{ChildSummary, Hierarchy, LayerCount};
@@ -70,7 +72,7 @@ pub use mag::{MagCell, load_mag, parse_mag};
 pub use markers::{PlacedMarkers, place_markers};
 pub use model::{
     ArraySpec, BBox, Cell, CellRef, ItemId, Layer, LayerId, Layout, PathEnds, Point, Shape,
-    ShapeKind, Transform,
+    ShapeKind, Step, Transform,
 };
 pub use net::{NetTrace, conductor_at, trace_net};
 pub use path::path_outline;
@@ -78,6 +80,8 @@ pub use query::{HitResult, SpatialIndex, hit_test_display, shape_covers, snap_di
 pub use render::{LayerLook, RenderOptions, layer_looks, render_png, render_svg};
 pub use section::{SectionBar, cross_section};
 pub use tech::builtin::Profile;
+pub use tech::generated::DeviceSize;
+pub use tech::passives::{Capacitor, Resistor};
 pub use tech::rules::{Overlap, ViaRule, WireRule};
 pub use tech::transistors::{Tie, Transistor};
 pub use tech::{Doping, LayerRole, LayerTech, TechMap};

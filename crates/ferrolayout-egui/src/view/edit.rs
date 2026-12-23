@@ -8,6 +8,9 @@
 
 mod bar;
 mod cells;
+mod clip;
+mod device;
+mod in_place;
 mod input;
 mod item;
 mod library;
@@ -18,7 +21,7 @@ mod wire;
 
 use std::collections::HashSet;
 
-use ferrolayout::{ItemId, LayerId, Layout, Point, ShapeKind};
+use ferrolayout::{ItemId, LayerId, Layout, Point, ShapeKind, Step};
 use ferrolayout_engine::{Editor, layer_key};
 use serde_json::{Value, json};
 
@@ -49,11 +52,15 @@ pub enum EditTool {
     Path,
     Via,
     Label,
+    /// A device drawn by its size.
+    Device,
     Place,
+    /// Puts down what was copied. Paste takes it up, so it has no button among the tools.
+    Paste,
 }
 
 impl EditTool {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Select,
         Self::Box,
         Self::Paint,
@@ -62,6 +69,7 @@ impl EditTool {
         Self::Path,
         Self::Via,
         Self::Label,
+        Self::Device,
         Self::Place,
     ];
 
@@ -76,7 +84,9 @@ impl EditTool {
             Self::Path => "Path",
             Self::Via => "Via",
             Self::Label => "Label",
+            Self::Device => "Device",
             Self::Place => "Cell",
+            Self::Paste => "Paste",
         }
     }
 
@@ -97,9 +107,13 @@ impl EditTool {
             }
             Self::Via => "Join two layers: click where the via goes (C). Q turns it",
             Self::Label => "Place a text label (T)",
+            Self::Device => {
+                "Draw a transistor, resistor or capacitor of the PDK by its size: click where it goes (S)"
+            }
             Self::Place => {
                 "Place a cell in this one: of the layout, of the PDK's libraries, or of a file (I)"
             }
+            Self::Paste => "Click where what was copied goes. Q, H and J turn it",
         }
     }
 
@@ -126,6 +140,24 @@ pub struct Placing {
     /// Quarter turns, counter-clockwise.
     pub turns: u8,
     pub mirror: bool,
+}
+
+impl Placing {
+    /// A quarter turn to the left, or with `mirror` left and right (`x`) or top and bottom swapped.
+    fn turn(&mut self, mirror: Option<&str>) {
+        match mirror {
+            // Swapping left and right is swapping top and bottom and half a turn.
+            Some("x") => {
+                self.mirror = !self.mirror;
+                self.turns = (6 - self.turns % 4) % 4;
+            }
+            Some(_) => {
+                self.mirror = !self.mirror;
+                self.turns = (4 - self.turns % 4) % 4;
+            }
+            None => self.turns = (self.turns + 1) % 4,
+        }
+    }
 }
 
 /// What a drag with the main button does. Places are in database units.
@@ -183,13 +215,19 @@ pub struct EditState {
     /// Where the last click was, to find what lies below on the next one.
     last_click: Option<(f64, f64)>,
     /// The cells opened on the way down to this one.
-    trail: Vec<String>,
+    trail: Vec<Step>,
+    /// The cell that a step down or up opens next.
+    going_to: Option<String>,
+    /// Leave out what is around a cell opened in place.
+    pub hide_around: bool,
     /// Why the last click did nothing.
     notice: Option<String>,
     form: Option<item::Form>,
     wire: wire::Wire,
     shapes: shapes::ShapeForm,
     library: library::Library,
+    device: device::Device,
+    pasting: Option<clip::Pasting>,
     pending: Vec<LayoutCommand>,
 }
 
@@ -213,11 +251,15 @@ impl Default for EditState {
             pointer: None,
             last_click: None,
             trail: Vec::new(),
+            going_to: None,
+            hide_around: false,
             notice: None,
             form: None,
             wire: wire::Wire::default(),
             shapes: shapes::ShapeForm::default(),
             library: library::Library::default(),
+            device: device::Device::default(),
+            pasting: None,
             pending: Vec::new(),
         }
     }
@@ -231,6 +273,7 @@ impl EditState {
             width_um: self.width_um,
             angles: self.angles,
             snap: self.snap,
+            hide_around: self.hide_around,
             on: self.on,
             library: self.library.for_another_layout(),
             ..Self::default()
@@ -250,26 +293,6 @@ impl EditState {
         self.library.take_asks()
     }
 
-    /// Open `cell`, and remember the way back.
-    fn descend(&mut self, from: &str, cell: &str) {
-        self.trail.push(from.to_owned());
-        self.push("layout.cell.open", json!({ "name": cell }));
-    }
-
-    /// The cell that [`Self::ascend`] goes back to.
-    fn parent<'a>(&'a self, layout: &Layout) -> Option<&'a str> {
-        self.trail
-            .last()
-            .map(String::as_str)
-            .filter(|name| layout.cell(name).is_some())
-    }
-
-    fn ascend(&mut self) {
-        if let Some(name) = self.trail.pop() {
-            self.push("layout.cell.open", json!({ "name": name }));
-        }
-    }
-
     /// Forget what was being drawn or dragged.
     pub(crate) fn drop_work(&mut self) {
         self.draft.clear();
@@ -277,6 +300,7 @@ impl EditState {
         self.drag = None;
         self.last_click = None;
         self.notice = None;
+        self.pasting = None;
     }
 
     fn is_busy(&self) -> bool {

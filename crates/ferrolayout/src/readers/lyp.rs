@@ -234,7 +234,7 @@ fn color(text: &str) -> Option<[u8; 3]> {
 }
 
 impl Layout {
-    /// Give layers the names of a `.lyp` file. The number stays in front, so names never clash.
+    /// Give layers the names of a `.lyp` file, with the number in front.
     pub fn apply_layer_names(&mut self, styles: &[LayerStyle]) {
         for layer in &mut self.layers {
             let Some((l, d)) = layer.gds else { continue };
@@ -246,11 +246,5 @@ impl Layout {
                 layer.name = format!("{l}/{d} {plain}");
             }
         }
-        self.layer_index = self
-            .layers
-            .iter()
-            .enumerate()
-            .filter_map(|(i, l)| Some((l.clone(), crate::LayerId(u32::try_from(i).ok()?))))
-            .collect();
     }
 }

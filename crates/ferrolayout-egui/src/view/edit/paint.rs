@@ -186,10 +186,15 @@ impl LayoutView<'_> {
                     draw(&box_outline(&b), true);
                 }
             }
-            EditTool::Place => {
-                if let Some(size) = edit.place_outline(editor) {
-                    let angle = f64::from(edit.place.turns % 4) * 90.0;
-                    let t = Transform::gds(edit.place.mirror, 1.0, angle, at.0, at.1);
+            EditTool::Device | EditTool::Place | EditTool::Paste => {
+                let (size, turned) = match &edit.pasting {
+                    Some(p) => (Some(p.outline(self.layout.dbu_um)), &p.turned),
+                    None if edit.tool == EditTool::Device => (edit.device_outline(), &edit.place),
+                    None => (edit.place_outline(editor), &edit.place),
+                };
+                if let Some(size) = size {
+                    let angle = f64::from(turned.turns % 4) * 90.0;
+                    let t = Transform::gds(turned.mirror, 1.0, angle, at.0, at.1);
                     draw(&box_outline(&size.transformed(&t)), true);
                 }
             }

@@ -71,9 +71,32 @@ pub(super) fn probe(work: &mut Work, params: &Value) -> Result<Value, EditError>
         .open_nets()
         .map(|(name, pieces)| json!({ "net": name, "pieces": pieces }))
         .collect();
+    let at = |(x, y): (f64, f64)| [um(x, dbu), um(y, dbu)];
+    let lines = probe.unconnected.iter().take(listed);
+    let lines: Vec<Value> = lines
+        .map(|l| json!({ "net": l.net, "from": at(l.from), "to": at(l.to) }))
+        .collect();
+    let shorts: Vec<Value> = probe
+        .shorts
+        .iter()
+        .map(|s| {
+            let b = s.place;
+            let place = [b.x0, b.y0, b.x1, b.y1].map(|v| um(v, dbu));
+            json!({ "nets": s.nets, "box": place })
+        })
+        .collect();
+    let changed: Vec<Value> = probe
+        .changed
+        .iter()
+        .map(|c| json!({ "device": c.device, "drawn": c.drawn, "wanted": c.wanted }))
+        .collect();
     Ok(json!({
+        "changed": changed,
+        "extra": probe.extra,
         "devices": { "found": devices, "of": all_devices, "missing": probe.missing_devices },
         "nets": { "found": nets, "of": all_nets, "missing": probe.missing_nets },
         "open": open,
+        "shorts": shorts,
+        "unconnected": { "count": probe.unconnected.len(), "lines": lines },
     }))
 }

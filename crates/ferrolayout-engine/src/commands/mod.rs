@@ -4,12 +4,16 @@
 mod align;
 mod cells;
 mod check;
+mod clip;
+mod device;
 mod devices;
+mod group;
 mod items;
 mod library;
 mod probe;
 mod region;
 mod registry;
+mod ring;
 mod route;
 mod select;
 mod transform;
@@ -19,6 +23,8 @@ use serde_json::{Value, json};
 use crate::params::invalid;
 use crate::{EditError, Work};
 
+pub use clip::Clip;
+pub use device::DeviceChoice;
 pub use items::{layer_key, shape_params};
 pub use registry::catalog;
 pub use route::via_boxes;
@@ -50,6 +56,8 @@ pub(crate) fn apply(work: &mut Work, id: &str, params: &Value) -> Result<Value, 
         "layout.cell.open" => cells::open(work, params),
         "layout.cell.rename" => cells::rename(work, params),
         "layout.cell.delete" => cells::delete(work, params),
+        "layout.cell.group" => group::group(work, params),
+        "layout.cell.ungroup" => group::ungroup(work, params),
         "layout.layer.add" => items::add_layer(work, params),
         "layout.shape.add" => items::add_shape(work, params),
         "layout.shape.set" => items::set_shape(work, params),
@@ -63,6 +71,9 @@ pub(crate) fn apply(work: &mut Work, id: &str, params: &Value) -> Result<Value, 
         "layout.select.all" => select::all(work),
         "layout.edit.move" => transform::shift(work, params),
         "layout.edit.copy" => transform::copy(work, params),
+        "layout.ring.add" => ring::add(work, params),
+        "layout.clip.copy" => clip::copy(work, params),
+        "layout.clip.paste" => clip::paste(work, params),
         "layout.edit.turn" => transform::turn(work, params),
         "layout.edit.delete" => transform::delete(work, params),
         "layout.edit.merge" => region::merge(work, params),
@@ -78,6 +89,9 @@ pub(crate) fn apply(work: &mut Work, id: &str, params: &Value) -> Result<Value, 
         "layout.tech.info" => Ok(route::info(work)),
         "layout.check" => check::check(work, params),
         "layout.probe" => probe::probe(work, params),
+        "layout.device.add" => device::add(work, params),
+        "layout.device.set" => device::set(work, params),
+        "layout.devices.update" => device::update(work, params),
         "layout.devices.place" => devices::place(work, params),
         "layout.edit.layer" => transform::set_layer(work, params),
         other => Err(EditError::UnknownCommand(other.to_owned())),

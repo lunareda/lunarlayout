@@ -5,12 +5,9 @@
 //! gate contacts joins them at the top. Everything is in nanometres; the lower left corner of the active
 //! area is the origin.
 
-use ferrolayout::{Profile, Tie, Transistor, ViaRule};
+use ferrolayout::{Profile, Tie, Transistor};
 
-type Gds = (i32, i32);
-
-/// `[x0, y0, x1, y1]`.
-pub(crate) type Nm = [i32; 4];
+use super::{Boxes, Grid, Nm, contact, cuts_in, grown, metal, um};
 
 /// Longest or widest gate drawn, in nanometres.
 const MAX_SIZE: i32 = 1_000_000;
@@ -20,7 +17,7 @@ const MAX_FINGERS: u32 = 500;
 /// A cell to be drawn.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Drawing {
-    pub boxes: Vec<(Gds, Nm)>,
+    pub boxes: Boxes,
     /// The active area, with all that is wider at the contacts.
     pub active: Nm,
     /// All of the active area and poly.
@@ -35,57 +32,6 @@ pub(crate) struct Size {
     pub width: i32,
     pub length: i32,
     pub fingers: u32,
-}
-
-const fn grown([x0, y0, x1, y1]: Nm, by: i32) -> Nm {
-    [x0 - by, y0 - by, x1 + by, y1 + by]
-}
-
-fn um(nm: i32) -> String {
-    format!("{} um", f64::from(nm) / 1e3)
-}
-
-/// The contact from `lower` up to the first metal.
-fn contact(pdk: &Profile, lower: Gds) -> Result<&'static ViaRule, String> {
-    let rule = pdk.vias().iter().find(|v| v.lower.layer == lower);
-    rule.ok_or_else(|| format!("no contact is known for {}", pdk.short_name(lower)))
-}
-
-/// What the PDK draws on.
-struct Grid(i32);
-
-impl Grid {
-    const fn down(&self, v: i32) -> i32 {
-        v - v.rem_euclid(self.0)
-    }
-
-    const fn up(&self, v: i32) -> i32 {
-        -self.down(-v)
-    }
-
-    /// Where something of `size` starts in the middle of `from..to`.
-    const fn middle(&self, from: i32, to: i32, size: i32) -> i32 {
-        from + self.down((to - from - size) / 2)
-    }
-}
-
-/// How many cuts fit in `room` with `end` free at both ends, and how long they are together.
-fn cuts_in(room: i32, end: i32, rule: &ViaRule) -> (i32, i32) {
-    let pitch = rule.size + rule.space;
-    let n = ((room - 2 * end + rule.space) / pitch).max(1);
-    (n, n * pitch - rule.space)
-}
-
-/// The metal on a row of cuts, as long as its least area needs.
-fn metal(pdk: &Profile, rule: &ViaRule, across: i32, along: i32, grid: &Grid) -> (i32, i32) {
-    let wire = pdk.wire(rule.upper.layer);
-    let width = wire
-        .map_or(0, |w| w.width)
-        .max(across + 2 * rule.upper.side);
-    let area = wire.map_or(0, |w| w.area);
-    let least = (area + i64::from(width) - 1) / i64::from(width.max(1));
-    let least = grid.up(i32::try_from(least).unwrap_or(i32::MAX / 4));
-    (width, least.max(along + 2 * rule.upper.end))
 }
 
 /// Draw a transistor. The error says in plain words why the PDK has none like it.
@@ -110,8 +56,7 @@ pub(crate) fn draw(pdk: &Profile, t: &Transistor, size: Size) -> Result<Drawing,
             um(t.min_width)
         ));
     }
-    #[allow(clippy::cast_possible_truncation)] // a small number of nanometres
-    let grid = Grid((pdk.grid_um() * 1e3).round() as i32);
+    let grid = Grid::of(pdk);
     let (w, l) = (grid.down(w), grid.down(l));
     let on_active = contact(pdk, t.active)?;
     let on_poly = contact(pdk, t.poly)?;
@@ -207,8 +152,7 @@ pub(crate) fn draw_tie(pdk: &Profile, t: &Transistor, length: i32) -> Result<Dra
         active, implant, ..
     } = t.tie;
     let rule = contact(pdk, active)?;
-    #[allow(clippy::cast_possible_truncation)] // a small number of nanometres
-    let grid = Grid((pdk.grid_um() * 1e3).round() as i32);
+    let grid = Grid::of(pdk);
     let height = rule.size + 2 * rule.lower.end;
     // Active area has a least area too; none of the PDKs asks for more than this.
     let length = grid.up(length.max(600));

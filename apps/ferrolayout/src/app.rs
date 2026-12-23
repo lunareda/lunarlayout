@@ -12,7 +12,7 @@ use ferrolayout::{
 };
 use ferrolayout_egui::{
     LayoutCommand, LayoutView, LayoutViewState, LayoutViewStyle, NoopControlSink, cell_tools,
-    cell_tree, devices_placed, edit_tools, item_panel, layer_list_with_counts, schematic::PLACE,
+    cell_tree, edit_tools, item_panel, layer_list_with_counts,
 };
 
 use ask::{Ask, Next};
@@ -20,6 +20,7 @@ use ask::{Ask, Next};
 use crate::cells::Cells;
 use crate::checks::Checks;
 use crate::checks::panel::Asked;
+use crate::checks::run::Check;
 use crate::document::Document;
 use crate::io::{AppError, load_lyp_file, load_lyrdb_file};
 use crate::recovery::{Left, Recovery};
@@ -36,6 +37,8 @@ pub struct FerroLayoutApp {
     show_layers: bool,
     dark_mode: bool,
     status_error: Option<String>,
+    /// The cell of a difference that is to be shown.
+    to_open: Option<String>,
     /// Layer properties opened before any layout, applied to the next one.
     pending_styles: Option<Vec<LayerStyle>>,
     /// What the view reported last frame, for the status bar drawn before it.
@@ -73,6 +76,7 @@ impl FerroLayoutApp {
             show_layers: true,
             dark_mode: true,
             status_error: None,
+            to_open: None,
             pending_styles: None,
             last_hover_um: None,
             last_truncated: false,
@@ -147,6 +151,7 @@ impl FerroLayoutApp {
                 doc.editor.use_files(Some(self.cells.files()));
                 self.view.reset();
                 self.checks.forget();
+                self.view.differences.set(Vec::new());
                 self.schematic.notice = None;
                 self.doc = Some(doc);
                 self.status_error = None;
@@ -247,11 +252,7 @@ impl FerroLayoutApp {
             match doc.editor.execute(command.id, &command.params) {
                 Ok(result) => {
                     self.status_error = None;
-                    let placed = command.id == PLACE;
-                    self.schematic.notice = placed.then(|| devices_placed(&mut self.view, &result));
-                    if command.id == "layout.instance.add" {
-                        self.view.cell_placed(&result);
-                    }
+                    self.schematic.notice = self.view.command_done(command.id, &result);
                 }
                 Err(e) => {
                     self.status_error = Some(e.to_string());
@@ -355,6 +356,7 @@ impl FerroLayoutApp {
                 grid: muted.gamma_multiply(0.22),
                 axis: muted.gamma_multiply(0.5),
                 accent: Color32::from_rgb(26, 115, 232),
+                unconnected: Color32::from_gray(40),
                 text_muted: muted,
                 fill_alpha: 110,
             }
@@ -453,7 +455,9 @@ impl FerroLayoutApp {
             egui::SidePanel::left("ferrolayout_checks")
                 .default_width(300.0)
                 .max_width(most)
-                .show(ctx, |ui| asked = self.checks.show(ui, doc));
+                .show(ctx, |ui| {
+                    asked = self.checks.show(ui, doc, self.view.differences.shown());
+                });
         }
         if self.show_layers {
             egui::SidePanel::right("ferrolayout_layers")
@@ -479,18 +483,17 @@ impl FerroLayoutApp {
                 .edit
                 .push("layout.cell.open", serde_json::json!({ "name": name }));
         }
+        let mut to_open = self.to_open.take();
         match asked {
             Some(Asked::Show {
                 cell,
                 place,
                 marker,
             }) => {
-                if cell != editor.cell() {
-                    let open = serde_json::json!({ "name": cell });
-                    self.view.edit.push("layout.cell.open", open);
-                }
-                self.view.show_marker(place, marker);
+                self.view.show_marker(&cell, place, marker);
+                to_open = Some(cell);
             }
+            Some(Asked::Difference(index)) => to_open = self.view.show_difference(index),
             Some(Asked::SaveNetlist(text)) => {
                 let name = format!("{}.spice", editor.cell());
                 let dialog = rfd::FileDialog::new().set_file_name(name);
@@ -500,6 +503,10 @@ impl FerroLayoutApp {
                 }
             }
             None => {}
+        }
+        if let Some(cell) = to_open.filter(|c| c != editor.cell()) {
+            let open = serde_json::json!({ "name": cell });
+            self.view.edit.push("layout.cell.open", open);
         }
         let markers = if editor.cell() == doc.marked_cell {
             &doc.markers[..]
@@ -561,9 +568,16 @@ impl eframe::App for FerroLayoutApp {
         self.schematic
             .follow(ctx, &self.checks.settings.netlist, &mut self.view);
         self.cells.follow(&self.checks.settings, &mut self.view);
-        if self.checks.poll(ctx, self.doc.as_mut()) {
-            self.view.active_marker = None;
-            self.view.show_markers = true;
+        match self.checks.poll(ctx, self.doc.as_mut()) {
+            Some(Check::Drc) => {
+                self.view.active_marker = None;
+                self.view.show_markers = true;
+            }
+            Some(Check::Lvs) => {
+                let places = self.checks.difference_places();
+                self.view.differences.set(places);
+            }
+            Some(Check::Extraction) | None => {}
         }
 
         egui::TopBottomPanel::top("ferrolayout_toolbar").show(ctx, |ui| {

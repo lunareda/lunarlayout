@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod clip;
 mod library;
 mod tools;
 
@@ -227,7 +228,7 @@ const INVERTER: &str = ".subckt inv A Y VDD VSS
 XM1 Y A VSS VSS sky130_fd_pr__nfet_01v8 L=0.15 W=1 nf=2 m=1
 XM2 Y A VDD VDD sky130_fd_pr__pfet_01v8 L=0.15 W=2 nf=1 m=3
 XM3 Y A VSS VSS sky130_fd_pr__nfet_01v8 L=0.05 W=1
-XC1 Y VSS sky130_fd_pr__cap_mim_m3_1 W=5 L=5
+XD1 VSS Y sky130_fd_pr__diode_pw2nd_05v5 area=1
 .ends
 ";
 
@@ -244,9 +245,22 @@ fn devices_of_a_schematic_are_placed_once_and_known_again_from_the_file() -> Res
     // Too short a gate, and a kind that is not drawn: named, not left out in silence.
     let mut skipped = names(&done["skipped"]);
     skipped.sort_by_key(ToString::to_string);
-    assert_eq!(skipped, ["XC1", "XM3"]);
+    assert_eq!(skipped, ["XD1", "XM3"]);
     assert_eq!(e.execute("layout.check", &json!({}))?["count"], 0);
     assert_eq!(e.undo_label(), Some("Place Devices"));
+
+    // The layers of the new layout have names, and what is placed is on the same ones: a wire on the drain joins it.
+    let numbers = e.layout().layers.iter().map(|l| l.gds);
+    let different: std::collections::HashSet<_> = numbers.clone().collect();
+    assert_eq!(numbers.count(), different.len());
+    let found = e.execute("layout.probe", &schematic)?;
+    let count = |found: &Value| found["unconnected"]["count"].as_u64();
+    let line = &found["unconnected"]["lines"][0];
+    let wire = json!({ "legs": [{ "layer": "67/20", "points": [line["from"], line["to"]] }] });
+    e.execute("layout.wire.add", &wire)?;
+    let after = e.execute("layout.probe", &schematic)?;
+    assert_eq!(count(&after).map(|n| n + 1), count(&found));
+    e.execute("layout.undo", &json!({}))?;
 
     let saved = parse_gds(&e.to_gds(&WriteOptions::default())?)?;
     let mut again = Editor::new(saved, Some("inv"))?;
@@ -257,5 +271,29 @@ fn devices_of_a_schematic_are_placed_once_and_known_again_from_the_file() -> Res
 
     e.execute("layout.undo", &json!({}))?;
     assert_eq!(e.layout().cells.len(), 1, "one step takes all of it back");
+    Ok(())
+}
+
+#[test]
+fn a_host_can_make_one_step_of_several_edits_and_tell_what_they_did() -> Result {
+    let mut e = editor()?;
+    let before = e.clone();
+    let shape = json!({ "layer": "68/20", "rect": [0, 0, 1, 1] });
+    e.execute("layout.shape.add", &shape)?;
+    e.execute("layout.shape.add", &shape)?;
+    e.execute("layout.cell.add", &json!({ "name": "new" }))?;
+    let said: Vec<String> = ferrolayout::changed_cells(before.layout(), e.layout())
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(said, ["cell top: 2 shapes added", "new cell new"]);
+    assert!(e.join_steps(&before, "Script"));
+    assert_eq!(e.undo_label(), Some("Script"));
+    e.execute("layout.undo", &json!({}))?;
+    assert_eq!(e.layout(), before.layout());
+    assert_eq!(
+        (e.step(), e.undo_label()),
+        (before.step(), before.undo_label())
+    );
     Ok(())
 }

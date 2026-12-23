@@ -13,6 +13,8 @@ use serde_json::{Value, json};
 
 /// Commands tried on each file.
 const COMMANDS: usize = 60;
+/// Bytes of a file with cells so big that the history may not hold all steps.
+const BIG: usize = 50_000_000;
 
 /// Numbers that are the same for the same seed (xorshift).
 struct Dice(u64);
@@ -171,7 +173,12 @@ fn check(bytes: &[u8], dice: &mut Dice) -> Result<(Vec<u8>, usize), String> {
             .map_err(|e| what(&e.to_string()))?;
         undone += 1;
     }
-    if saved(&editor)? != first {
+    // The history gives up the oldest steps of a very big cell, and then ends before the file.
+    let whole = !editor.is_modified();
+    if !whole && first.len() < BIG {
+        return Err(what("undo does not get back to the file"));
+    }
+    if whole && saved(&editor)? != first {
         return Err(what("undo does not give the file"));
     }
     for _ in 0..undone {

@@ -19,8 +19,8 @@ use crate::files::{LayoutSource, is_gds_extension};
 use crate::pdk::installed_pdks;
 use crate::{FileStamp, ToolHost, VerifyError};
 
-/// Cells kept after reading. The one being placed is always among them.
-const KEPT_CELLS: usize = 32;
+/// Cells kept after reading: enough for all that a schematic uses to be handed over before they are placed.
+const KEPT_CELLS: usize = 400;
 /// The library read last is kept when it is no bigger than this, as people place many of its cells.
 const KEPT_LIBRARY: usize = 32 * 1024 * 1024;
 /// How often a cell may use one that is in another file of its library, one below the other.

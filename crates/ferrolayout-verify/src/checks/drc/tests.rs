@@ -35,6 +35,8 @@ fn magic_reports_are_clean_only_when_the_run_was_complete() {
     let layer = "Unknown layer/datatype in boundary, layer=0 type=0";
     assert_eq!(remark("$$$CONTEXT_INFO$$$", layer), (DrcStatus::Clean, 0));
     assert_eq!(remark("top", layer), (DrcStatus::Clean, 1));
+    let node = "NODE elements not supported: skipping.";
+    assert_eq!(remark("top", node), (DrcStatus::Clean, 0));
     assert_eq!(remark("top", "Unexpected end"), (DrcStatus::Incomplete, 0));
 
     // What Magic leaves behind when it was killed, hit an error, or lacks part of the layout.

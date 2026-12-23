@@ -77,3 +77,9 @@ pub(super) fn bring(work: &mut Work, params: &Value) -> Result<Option<Imported>,
     done.renamed.splice(..0, tree.renamed.iter().cloned());
     Ok(Some(done))
 }
+
+/// Cells that got another name than their file has, in an answer.
+pub(super) fn renamed(list: &[(String, String)]) -> Value {
+    let one = |(name, now): &(String, String)| json!({ "name": name, "now": now });
+    list.iter().map(one).collect()
+}

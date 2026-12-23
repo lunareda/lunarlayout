@@ -118,7 +118,8 @@ impl<'a> LayoutView<'a> {
         } else if self.source.is_some() {
             state.follow_fit(empty_cell(self.layout.dbu_um), rect);
         }
-        if let Some([x0, y0, x1, y1]) = state.pending_um.take() {
+        let here = state.pending_cell.as_ref().is_none_or(|c| c == self.cell);
+        if let Some([x0, y0, x1, y1]) = state.pending_um.take_if(|_| here) {
             let to_dbu = 1.0 / self.layout.dbu_um.max(f64::MIN_POSITIVE);
             let place = [x0 * to_dbu, y0 * to_dbu, x1 * to_dbu, y1 * to_dbu];
             let b = BBox {
@@ -128,16 +129,24 @@ impl<'a> LayoutView<'a> {
                 y1: place[1].max(place[3]),
             };
             // A point or a thin edge still gets some room around it.
-            let room = (b.width().max(b.height()) * 4.0).max(2.0 / self.layout.dbu_um.max(1e-9));
-            let grown = BBox {
-                x0: b.x0 - room,
-                y0: b.y0 - room,
-                x1: b.x1 + room,
-                y1: b.y1 + room,
-            };
+            let size = b.width().max(b.height());
+            let least = 2.0 / self.layout.dbu_um.max(1e-9);
+            let room = (4.0 * size).min((0.3 * size).max(5.0 * least)).max(least);
+            let mut grown = b.grown(room);
+            // In a small cell, no more than all of it.
+            if let Some(all) = whole.map(|w| w.union(b)) {
+                let all = all.grown(0.05 * all.width().max(all.height()));
+                grown = BBox {
+                    x0: grown.x0.max(all.x0),
+                    y0: grown.y0.max(all.y0),
+                    x1: grown.x1.min(all.x1),
+                    y1: grown.y1.min(all.y1),
+                };
+            }
             state.fit_to(grown, rect, 1.0);
             state.highlight = Some(place);
         }
+        state.note_size(rect);
         self.follow_input(ui, &response, rect, state);
 
         let painter = ui.painter_at(rect);
@@ -162,7 +171,7 @@ impl<'a> LayoutView<'a> {
         }
         let more = self.source.is_some_and(|editor| {
             let now = ui.input(|i| i.time);
-            state.follow_schematic(editor, now, rect)
+            state.follow_schematic(editor, self.editor.is_some(), now, rect)
         });
         if more {
             ui.ctx().request_repaint();
@@ -180,6 +189,19 @@ impl<'a> LayoutView<'a> {
                 ..
             } = state;
             if let (Some(cache), Some(tech)) = (cache.as_ref(), tech.as_ref()) {
+                if let Some(around) = &cache.around {
+                    let dim = |_: LayerId| AROUND;
+                    self.paint_shapes(
+                        ui.ctx(),
+                        &painter,
+                        rect,
+                        *center,
+                        *scale,
+                        stipples,
+                        around,
+                        &dim,
+                    );
+                }
                 let focus = hover_focus.or(*focus);
                 let net_shown = cache.found.net().is_some() || marked;
                 let weight = |layer: LayerId| {
@@ -225,6 +247,7 @@ impl<'a> LayoutView<'a> {
         if state.show_markers {
             self.paint_markers(&painter, rect, state);
         }
+        self.paint_differences(&painter, rect, state);
         if let Some([x0, y0, x1, y1]) = state.highlight {
             let a = state.to_screen(rect, (x0, y0));
             let b = state.to_screen(rect, (x1, y1));
@@ -292,6 +315,7 @@ impl<'a> LayoutView<'a> {
             c.edits == edits
                 && c.hidden == state.hidden
                 && c.max_depth == state.max_depth
+                && c.way_in == state.edit.way_in()
                 && c.mode == state.mode
                 && c.with_conductors == with_conductors
                 && c.with_devices == with_devices
@@ -348,6 +372,9 @@ impl<'a> LayoutView<'a> {
         });
         let origin = ((region.x0 + region.x1) / 2.0, (region.y0 + region.y1) / 2.0);
         let tess = tessellate(&list, &paints, &state.hidden, origin);
+        let way_in = state.edit.way_in().to_vec();
+        let around = build_surroundings(self.layout, self.hierarchy, &way_in, self.cell, &options);
+        let around = around.map(|list| tessellate(&list, &paints, &state.hidden, origin));
         let truncated = list.truncated;
         let index = SpatialIndex::for_display(&list);
         state.cache = Some(Cache {
@@ -363,6 +390,8 @@ impl<'a> LayoutView<'a> {
             found: analysis::Found::default(),
             index,
             tess,
+            around,
+            way_in,
             truncated,
         });
         Ok(())

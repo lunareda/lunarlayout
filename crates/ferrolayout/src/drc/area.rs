@@ -62,15 +62,6 @@ fn around(p: Pt, q: Pt) -> BBox {
     BBox::point(p.0, p.1).union(BBox::point(q.0, q.1))
 }
 
-pub(super) fn grown(b: &BBox, by: f64) -> BBox {
-    BBox {
-        x0: b.x0 - by,
-        y0: b.y0 - by,
-        x1: b.x1 + by,
-        y1: b.y1 + by,
-    }
-}
-
 impl Side {
     fn direction(&self) -> Pt {
         minus(self.b, self.a)
@@ -246,7 +237,7 @@ impl Area {
             None => Box::new(self.sides.iter().enumerate()),
         };
         for (i, side) in first {
-            let reach = grown(&around(side.a, side.b), least);
+            let reach = around(side.a, side.b).grown(least);
             for (j, other) in self.sides_in(&reach) {
                 // A pair is found from both of its sides, unless one of them is not in the region.
                 let both = within.is_none_or(|w| around(other.a, other.b).touches(w));
@@ -290,9 +281,9 @@ impl Area {
 
     /// How far the area reaches past the box `cut`.
     pub fn past(&self, cut: &BBox, most: f64) -> Past {
-        let sides: Vec<&Side> = self.sides_in(&grown(cut, most)).map(|(_, s)| s).collect();
+        let sides: Vec<&Side> = self.sides_in(&cut.grown(most)).map(|(_, s)| s).collect();
         let middle = (f64::midpoint(cut.x0, cut.x1), f64::midpoint(cut.y0, cut.y1));
-        let inner = grown(cut, -0.5);
+        let inner = cut.grown(-0.5);
         let crossed = sides.iter().any(|s| crosses(s, &inner));
         match (self.covers(middle), crossed) {
             (false, false) => return Past::Beside,
