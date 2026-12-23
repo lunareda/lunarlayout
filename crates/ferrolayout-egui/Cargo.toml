@@ -13,5 +13,8 @@ ferrolayout.workspace = true
 ferrolayout-engine.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+ferrolayout-verify.workspace = true
+
 [lints]
 workspace = true

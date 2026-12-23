@@ -24,7 +24,7 @@ mod inputs;
 mod tools;
 
 pub use checks::{drc, lvs, pex};
-pub use inputs::{choose, files, pdk};
+pub use inputs::{choose, files, library, pdk};
 pub use tools::{host, netgen};
 #[cfg(not(target_arch = "wasm32"))]
 pub use tools::{lookup, native};
@@ -36,6 +36,7 @@ pub use files::{LayoutSource, load_layout};
 pub use host::{
     DEFAULT_TIMEOUT_MS, FileStamp, MAX_TIMEOUT_MS, RUN_DIR, Tool, ToolHost, ToolOutput, ToolRequest,
 };
+pub use library::CellLibraries;
 #[cfg(not(target_arch = "wasm32"))]
 pub use lookup::SystemLookup;
 pub use lvs::{

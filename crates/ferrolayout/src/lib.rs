@@ -8,7 +8,10 @@
 //! ### Module layout
 //! - [`model`]: [`Layout`], [`Cell`], [`Shape`], [`CellRef`], [`Transform`].
 //! - [`edit`]: changing a layout: adding, finding and removing cells, shapes and placements.
-//! - [`gds`]: the GDSII stream reader ([`parse_gds`]); [`write_gds`] is the writer.
+//! - [`import`]: copying a cell with all it uses from one layout into another.
+//! - [`library`]: cells from other files, and the [`CellFiles`] a host reads them with.
+//! - [`gds`]: the GDSII stream reader ([`parse_gds`]), also of single cells ([`GdsLibrary`]); [`write_gds`]
+//!   is the writer.
 //! - [`mag`]: the Magic `.mag` reader ([`parse_mag`], [`load_mag`]).
 //! - [`lyrdb`]: KLayout marker databases ([`parse_lyrdb`]).
 //! - [`lyp`]: KLayout layer properties, for layer names and colours ([`parse_lyp`]).
@@ -40,6 +43,8 @@ pub mod circuit;
 pub mod drc;
 pub mod edit;
 mod gdsii;
+pub mod import;
+pub mod library;
 pub mod model;
 mod readers;
 pub mod region;
@@ -54,9 +59,11 @@ pub use view::{devices, display, hier, markers, net, path, query, render, sectio
 
 pub use devices::{Gate, Gates, find_gates};
 pub use display::{DisplayItem, DisplayList, DisplayOptions, build_display};
-pub use gds::{MAX_GDS_BYTES, parse_gds};
+pub use gds::{GdsLibrary, MAX_GDS_BYTES, parse_gds};
 pub use gdsii::Extras;
 pub use hier::{ChildSummary, Hierarchy, LayerCount};
+pub use import::Imported;
+pub use library::{CellFile, CellFiles, CellTree, Libraries, ListedCell, find_cells};
 pub use lyp::{LayerStyle, StipplePattern, parse_lyp};
 pub use lyrdb::{Marker, MarkerDb, MarkerShape, parse_lyrdb};
 pub use mag::{MagCell, load_mag, parse_mag};

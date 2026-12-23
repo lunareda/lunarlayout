@@ -82,6 +82,16 @@ impl<'a> Records<'a> {
         self.bytes.get(start..self.at).unwrap_or(&[])
     }
 
+    /// The byte the next record starts at.
+    pub const fn position(&self) -> usize {
+        self.at
+    }
+
+    /// Go on at byte `at`, as [`Self::position`] gave it.
+    pub const fn go_to(&mut self, at: usize) {
+        self.at = at;
+    }
+
     /// Text, without the zero byte that pads it to an even length.
     pub fn text(&mut self, r: &Record<'_>) -> String {
         let end = r.data.iter().position(|b| *b == 0);
@@ -108,7 +118,7 @@ impl<'a> Records<'a> {
         };
         let header = self
             .bytes
-            .get(offset..offset + 4)
+            .get(offset..offset.saturating_add(4))
             .ok_or_else(|| fail(format!("file ends before {until}")))?;
         let &[hi, lo, kind, _data_type] = header else {
             return Err(fail(format!("file ends before {until}")));

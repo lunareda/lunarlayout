@@ -7,7 +7,8 @@
 //!
 //! A command either does all of its work or none: on an error the layout is as it was.
 //!
-//! This crate has no files, no clock and no UI; the host supplies those.
+//! This crate has no files, no clock and no UI; the host supplies those. Cells of other files come from the
+//! [`CellFiles`] it gives with [`Editor::use_files`].
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -31,7 +32,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use ferrolayout::tech::builtin;
 use ferrolayout::{
-    Cell, Hierarchy, ItemId, Layer, Layout, LayoutError, Profile, WriteOptions, write_gds,
+    Cell, CellFiles, Hierarchy, ItemId, Layer, Layout, LayoutError, Profile, WriteOptions,
+    write_gds,
 };
 use serde_json::Value;
 
@@ -112,6 +114,8 @@ pub(crate) struct Work {
     pub grid: i32,
     /// The PDK whose rules wires and vias follow.
     pub tech: Option<&'static Profile>,
+    /// Where cells of other files come from, if the host has any.
+    pub files: Option<Arc<dyn CellFiles>>,
 }
 
 impl Work {
@@ -182,6 +186,7 @@ impl Editor {
                 measured: state.layout.clone(),
                 state,
                 hierarchy: Arc::new(hierarchy),
+                files: None,
             },
             saved: Some(history.current()),
             history,
@@ -218,6 +223,11 @@ impl Editor {
     #[must_use]
     pub const fn tech(&self) -> Option<&'static Profile> {
         self.work.tech
+    }
+
+    /// Take cells of libraries and other files from `files` from now on.
+    pub fn use_files(&mut self, files: Option<Arc<dyn CellFiles>>) {
+        self.work.files = files;
     }
 
     fn set_tech(&mut self, tech: Option<&'static Profile>) {

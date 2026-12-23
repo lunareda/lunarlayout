@@ -16,8 +16,8 @@ mod show;
 
 pub use analysis::{AnalysisState, SectionState};
 pub use edit::{
-    Angles, EditState, EditTool, LayoutCommand, Placing, ViaChoice, cell_tools, edit_tools,
-    item_panel,
+    Angles, CellAnswer, CellAsk, EditState, EditTool, LayoutCommand, Placing, ViaChoice,
+    cell_tools, edit_tools, item_panel,
 };
 pub use live::LiveDrc;
 pub use probe::{Click, CrossProbe, Mark, Object};
@@ -460,6 +460,8 @@ pub struct LayoutViewResponse {
     pub click: Option<Click>,
     /// Edits the user made, in order, for [`Editor::execute`]. Empty for a view that only shows.
     pub commands: Vec<LayoutCommand>,
+    /// What the list of cells needs from other files. Without an answer it goes on waiting.
+    pub asks: Vec<CellAsk>,
 }
 
 /// A cell of a layout to draw.

@@ -26,7 +26,7 @@ pub struct LayoutSource {
     pub unsaved: Option<Arc<Vec<u8>>>,
 }
 
-fn is_gds_extension(ext: &str) -> bool {
+pub(crate) fn is_gds_extension(ext: &str) -> bool {
     matches!(ext.to_ascii_lowercase().as_str(), "gds" | "gds2" | "gdsii")
 }
 

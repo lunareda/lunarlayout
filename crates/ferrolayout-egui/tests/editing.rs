@@ -5,12 +5,13 @@ use std::sync::Arc;
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2};
 use ferrolayout::circuit::{Picked, Probe};
-use ferrolayout::{Layout, ShapeKind};
+use ferrolayout::{Layout, ShapeKind, WriteOptions, write_gds};
 use ferrolayout_egui::{
-    Click, EditTool, HierarchyPanelState, LayoutView, LayoutViewState, Mark, NoopControlSink,
-    Object, cell_tree, layer_list, place_devices,
+    CellAsk, Click, EditTool, HierarchyPanelState, LayoutView, LayoutViewState, Mark,
+    NoopControlSink, Object, cell_tree, layer_list, place_devices,
 };
 use ferrolayout_engine::Editor;
+use ferrolayout_verify::CellLibraries;
 use serde_json::json;
 
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
@@ -24,6 +25,9 @@ struct Screen {
     tools: bool,
     hover_um: Option<(f64, f64)>,
     clicked: Option<Click>,
+    /// Where cells of other files come from, as a host has it.
+    files: Arc<CellLibraries>,
+    asks: Vec<CellAsk>,
 }
 
 impl Screen {
@@ -41,7 +45,11 @@ impl Screen {
             tools: true,
             hover_um: None,
             clicked: None,
+            files: Arc::default(),
+            asks: Vec::new(),
         };
+        let files = screen.files.clone();
+        screen.editor.use_files(Some(files));
         // Shortcuts work while the pointer is over the view.
         screen.frame(vec![])?;
         screen.at(0.0, 0.0)?;
@@ -81,10 +89,14 @@ impl Screen {
                 self.hover_um = shown.hover_um;
                 self.clicked = shown.click.or(self.clicked.take());
                 commands.extend(shown.commands);
+                self.asks.extend(shown.asks);
             });
         });
         for c in commands {
-            self.editor.execute(c.id, &c.params)?;
+            let done = self.editor.execute(c.id, &c.params)?;
+            if c.id == "layout.instance.add" {
+                self.view.cell_placed(&done);
+            }
         }
         Ok(())
     }
@@ -443,5 +455,53 @@ XM2 out Y VSS VSS sky130_fd_pr__nfet_01v8 L=0.15 W=2
         };
         assert_eq!(name, wanted);
     }
+    Ok(())
+}
+
+#[test]
+fn a_cell_of_a_picked_file_is_placed_when_it_was_read() -> Result {
+    let mut s = Screen::new()?;
+    // Its `via` is not the empty one of the layout.
+    let mut lib = Editor::new(Layout::new("lib", 0.001)?, None)?;
+    for (id, params) in [
+        ("layout.cell.add", json!({ "name": "via" })),
+        (
+            "layout.shape.add",
+            json!({ "layer": "68/44", "rect": [0, 0, 1, 1] }),
+        ),
+        ("layout.cell.add", json!({ "name": "inv" })),
+        (
+            "layout.instance.add",
+            json!({ "of": "via", "at": [0, 0], "cols": 3, "dx": 2 }),
+        ),
+    ] {
+        lib.execute(id, &params)?;
+    }
+    let gds = write_gds(lib.layout(), &WriteOptions::default())?;
+    s.files.give_file("lib.gds", gds)?;
+
+    s.view.set_edit_tool(EditTool::Place);
+    s.click(2.0, 2.0)?;
+    assert_eq!(s.editor.undo_label(), None, "nothing is chosen yet");
+    s.view.pick_cell_file("lib.gds");
+    // The file, then its only cell that no other uses.
+    for asked in ["File", "Cell"] {
+        s.frame(vec![])?;
+        s.click(2.0, 2.0)?;
+        assert_eq!(s.editor.undo_label(), None, "it is still being read");
+        let ask = s.asks.pop().ok_or("the view asks for what it needs")?;
+        assert!(format!("{ask:?}").starts_with(asked) && s.asks.is_empty());
+        let answer = ask.answer(s.files.as_ref()).ok_or("no answer")?;
+        s.view.answer_cells(answer);
+    }
+    s.key(Key::Q, Modifiers::NONE)?;
+    s.click(2.0, 2.0)?;
+    s.click(5.0, 2.0)?;
+    let placed = s.editor.open_cell().ok_or("no cell")?;
+    let placed: Vec<_> = placed.refs.iter().map(|r| r.cell.as_str()).collect();
+    assert_eq!(placed, ["inv", "inv"]);
+    let cells = &s.editor.layout().cells;
+    let cells: Vec<_> = cells.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(cells, ["via", "top", "via_2", "inv"]);
     Ok(())
 }

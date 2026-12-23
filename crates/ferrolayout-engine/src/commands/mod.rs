@@ -6,6 +6,7 @@ mod cells;
 mod check;
 mod devices;
 mod items;
+mod library;
 mod probe;
 mod region;
 mod registry;
@@ -52,6 +53,7 @@ pub(crate) fn apply(work: &mut Work, id: &str, params: &Value) -> Result<Value, 
         "layout.layer.add" => items::add_layer(work, params),
         "layout.shape.add" => items::add_shape(work, params),
         "layout.shape.set" => items::set_shape(work, params),
+        "layout.library.find" => library::find(work, params),
         "layout.instance.add" => items::add_instance(work, params),
         "layout.instance.set" => items::set_instance(work, params),
         "layout.items" => items::list(work, params),

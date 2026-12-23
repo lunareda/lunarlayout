@@ -10,6 +10,7 @@ mod bar;
 mod cells;
 mod input;
 mod item;
+mod library;
 mod paint;
 mod reshape;
 mod shapes;
@@ -26,6 +27,7 @@ use super::LayoutViewState;
 pub use bar::edit_tools;
 pub use cells::cell_tools;
 pub use item::item_panel;
+pub use library::{CellAnswer, CellAsk};
 pub use wire::ViaChoice;
 
 /// A command for [`Editor::execute`].
@@ -95,7 +97,9 @@ impl EditTool {
             }
             Self::Via => "Join two layers: click where the via goes (C). Q turns it",
             Self::Label => "Place a text label (T)",
-            Self::Place => "Place another cell in this one (I)",
+            Self::Place => {
+                "Place a cell in this one: of the layout, of the PDK's libraries, or of a file (I)"
+            }
         }
     }
 
@@ -117,6 +121,7 @@ pub enum Angles {
 /// The cell the [`EditTool::Place`] tool places.
 #[derive(Debug, Clone, Default)]
 pub struct Placing {
+    /// A cell of the layout; one of another file is chosen in the list.
     pub cell: String,
     /// Quarter turns, counter-clockwise.
     pub turns: u8,
@@ -184,6 +189,7 @@ pub struct EditState {
     form: Option<item::Form>,
     wire: wire::Wire,
     shapes: shapes::ShapeForm,
+    library: library::Library,
     pending: Vec<LayoutCommand>,
 }
 
@@ -211,6 +217,7 @@ impl Default for EditState {
             form: None,
             wire: wire::Wire::default(),
             shapes: shapes::ShapeForm::default(),
+            library: library::Library::default(),
             pending: Vec::new(),
         }
     }
@@ -225,6 +232,7 @@ impl EditState {
             angles: self.angles,
             snap: self.snap,
             on: self.on,
+            library: self.library.for_another_layout(),
             ..Self::default()
         }
     }
@@ -236,6 +244,10 @@ impl EditState {
 
     pub(super) fn take_commands(&mut self) -> Vec<LayoutCommand> {
         std::mem::take(&mut self.pending)
+    }
+
+    pub(super) fn take_asks(&mut self) -> Vec<CellAsk> {
+        self.library.take_asks()
     }
 
     /// Open `cell`, and remember the way back.

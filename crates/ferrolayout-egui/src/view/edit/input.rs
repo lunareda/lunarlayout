@@ -353,19 +353,19 @@ impl LayoutView<'_> {
                 self.add_shape(state, &text);
             }
             EditTool::Place => {
+                let mut params = match state.edit.place_from(editor) {
+                    Ok(params) => params,
+                    Err(why) => {
+                        state.edit.notice = Some(why);
+                        return;
+                    }
+                };
                 let place = &state.edit.place;
-                if editor.layout().cell(&place.cell).is_none() {
-                    state.edit.notice = Some("Choose the cell to place first".to_owned());
-                    return;
-                }
                 let dbu = self.layout.dbu_um;
-                let params = json!({
-                    "of": place.cell,
-                    "at": [at.0 * dbu, at.1 * dbu],
-                    "angle": f64::from(place.turns % 4) * 90.0,
-                    "mirror": place.mirror,
-                    "select": true,
-                });
+                params["at"] = json!([at.0 * dbu, at.1 * dbu]);
+                params["angle"] = json!(f64::from(place.turns % 4) * 90.0);
+                params["mirror"] = json!(place.mirror);
+                params["select"] = json!(true);
                 state.edit.push("layout.instance.add", params);
             }
         }

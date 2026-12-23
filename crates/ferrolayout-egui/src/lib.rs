@@ -62,7 +62,7 @@ pub use ruler::{Ruler, RulerState};
 pub use schematic::{devices_placed, place_devices, schematic_list};
 pub use stipple::StippleAtlas;
 pub use view::{
-    AnalysisState, Angles, Click, CrossProbe, EditState, EditTool, LayoutCommand, LayoutView,
-    LayoutViewResponse, LayoutViewState, LiveDrc, Mark, Object, Placing, SectionState, ViaChoice,
-    cell_tools, edit_tools, item_panel,
+    AnalysisState, Angles, CellAnswer, CellAsk, Click, CrossProbe, EditState, EditTool,
+    LayoutCommand, LayoutView, LayoutViewResponse, LayoutViewState, LiveDrc, Mark, Object, Placing,
+    SectionState, ViaChoice, cell_tools, edit_tools, item_panel,
 };

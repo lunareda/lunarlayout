@@ -10,17 +10,19 @@
 //! [`write_gds`](crate::write_gds) can put it back.
 
 mod element;
+mod library;
 mod record;
 #[cfg(test)]
 mod tests;
 
 use std::borrow::Cow;
-
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::gdsii::{KLAYOUT_CONTEXT, LibrarySource};
 use crate::model::{Cell, Layout};
 use crate::{LayoutError, gds::element::read_element};
+pub use library::GdsLibrary;
 use record::{Record, Records, rec};
 
 /// Largest stream accepted (1 GiB), both compressed and decompressed.
@@ -32,17 +34,20 @@ pub const MAX_GDS_BYTES: usize = 1024 * 1024 * 1024;
 /// [`LayoutError::Malformed`] when the stream is cut short or a record is out of place, or
 /// [`LayoutError::LimitExceeded`] when the stream exceeds [`MAX_GDS_BYTES`].
 pub fn parse_gds(bytes: &[u8]) -> Result<Layout, LayoutError> {
+    parse_gds_uncompressed(&unpack(bytes.into())?)
+}
+
+/// The plain stream, within the limits.
+fn unpack(bytes: Cow<'_, [u8]>) -> Result<Cow<'_, [u8]>, LayoutError> {
     if bytes.len() > MAX_GDS_BYTES {
         return Err(LayoutError::LimitExceeded(format!(
             "GDSII stream is larger than {MAX_GDS_BYTES} bytes"
         )));
     }
-    let data: Cow<'_, [u8]> = if bytes.starts_with(&[0x1f, 0x8b]) {
-        Cow::Owned(gunzip_bounded(bytes, MAX_GDS_BYTES)?)
-    } else {
-        Cow::Borrowed(bytes)
-    };
-    parse_gds_uncompressed(&data)
+    if bytes.starts_with(&[0x1f, 0x8b]) {
+        return Ok(Cow::Owned(gunzip_bounded(&bytes, MAX_GDS_BYTES)?));
+    }
+    Ok(bytes)
 }
 
 /// Decompress an RFC 1952 gzip stream with a hard output limit to guard against decompression bombs.
@@ -104,16 +109,21 @@ fn skip_cstr(bytes: &[u8], start: usize) -> Option<usize> {
 
 fn parse_gds_uncompressed(bytes: &[u8]) -> Result<Layout, LayoutError> {
     let mut records = Records::new(bytes, false);
-    let layout = read_library(&mut records, false)?;
+    let layout = read_library(&mut records, false, &HashMap::new())?;
     if !records.bad_text {
         return Ok(layout);
     }
     // Older tools wrote names and labels in Latin-1. Every byte is a letter there, so nothing is
     // lost, and two names cannot turn into the same one.
-    read_library(&mut Records::new(bytes, true), true)
+    read_library(&mut Records::new(bytes, true), true, &HashMap::new())
 }
 
-fn read_library(records: &mut Records<'_>, latin1: bool) -> Result<Layout, LayoutError> {
+/// Read a stream, except for the cells of `skip`: where each begins and ends.
+fn read_library(
+    records: &mut Records<'_>,
+    latin1: bool,
+    skip: &HashMap<usize, usize>,
+) -> Result<Layout, LayoutError> {
     let first = records.expect_next("HEADER")?;
     if first.kind != rec::HEADER {
         return Err(first.error("not a GDSII file: the first record is not HEADER"));
@@ -149,6 +159,9 @@ fn read_library(records: &mut Records<'_>, latin1: bool) -> Result<Layout, Layou
                 }
                 source.units = r.data.to_vec();
                 source.dbu_um = layout.dbu_um;
+            }
+            rec::BGNSTR if skip.contains_key(&r.offset) => {
+                records.go_to(skip.get(&r.offset).copied().unwrap_or(usize::MAX));
             }
             rec::BGNSTR => read_cell(&r, records, &mut layout, &mut source)?,
             rec::ENDLIB => break,

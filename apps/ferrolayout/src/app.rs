@@ -17,6 +17,7 @@ use ferrolayout_egui::{
 
 use ask::{Ask, Next};
 
+use crate::cells::Cells;
 use crate::checks::Checks;
 use crate::checks::panel::Asked;
 use crate::document::Document;
@@ -52,6 +53,7 @@ pub struct FerroLayoutApp {
     left: Vec<Left>,
     pub checks: Checks,
     schematic: Schematic,
+    cells: Cells,
     #[cfg(target_os = "macos")]
     menu: Option<crate::mac_menu::MacMenu>,
 }
@@ -83,6 +85,7 @@ impl FerroLayoutApp {
             recovery,
             checks,
             schematic: Schematic::default(),
+            cells: Cells::default(),
             #[cfg(target_os = "macos")]
             menu: None,
         };
@@ -141,6 +144,7 @@ impl FerroLayoutApp {
                 } else if let Some(prev) = &mut self.doc {
                     doc.styles = std::mem::take(&mut prev.styles);
                 }
+                doc.editor.use_files(Some(self.cells.files()));
                 self.view.reset();
                 self.checks.forget();
                 self.schematic.notice = None;
@@ -245,6 +249,9 @@ impl FerroLayoutApp {
                     self.status_error = None;
                     let placed = command.id == PLACE;
                     self.schematic.notice = placed.then(|| devices_placed(&mut self.view, &result));
+                    if command.id == "layout.instance.add" {
+                        self.view.cell_placed(&result);
+                    }
                 }
                 Err(e) => {
                     self.status_error = Some(e.to_string());
@@ -518,6 +525,7 @@ impl FerroLayoutApp {
         if let Some(click) = shown.click {
             Schematic::clicked(&mut self.view, &click);
         }
+        self.cells.serve(ctx, shown.asks, &mut self.view);
         shown.commands
     }
 }
@@ -552,6 +560,7 @@ impl eframe::App for FerroLayoutApp {
 
         self.schematic
             .follow(ctx, &self.checks.settings.netlist, &mut self.view);
+        self.cells.follow(&self.checks.settings, &mut self.view);
         if self.checks.poll(ctx, self.doc.as_mut()) {
             self.view.active_marker = None;
             self.view.show_markers = true;

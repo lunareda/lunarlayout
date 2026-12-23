@@ -2,16 +2,20 @@
 
 ## Active focus
 The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-plan.md),
-[ADR 0001](./adr/0001-layout-editor.md). All slices are done, and the version is 0.2.0.
+[ADR 0001](./adr/0001-layout-editor.md). All slices are done, and the version is 0.3.0.
 
-Tagged `v0.2.0` on 2026-12-23; FerroSchem is pinned to that tag.
+Tagged `v0.3.0` on 2026-12-23; FerroSchem is pinned to that tag.
 
-## Since `v0.2.0` (2026-12-23), not tagged yet
+## `v0.3.0` (2026-12-23)
+- **Cells from the PDK's libraries and from other files** ([ADR 0002](./adr/0002-cells-from-other-files.md)): the
+  Cell tool searches them, `layout.instance.add` takes `from`, `layout.library.find` lists them. Compared in
+  KLayout for every cell of the 76 library files of the three PDKs (`scripts/library-cells.sh`, 21 s), and rows
+  of placed cells pass the PDK's DRC (`scripts/pdk-rules.sh`). New API, hence `v0.3.0`.
+  *Next:* let `Place missing devices` take the schematic's cells from the libraries.
 - **Quit and Cmd+Q ask about unsaved work,** as closing the window does. The app has a Mac menu of its own for
   that (`apps/ferrolayout/src/mac_menu.rs`, with `muda`). Don't Save gives the work up for good.
 - *Known limit:* the Dock's Quit, logging out and shutting down do not ask, because catching them needs `unsafe`
   code. The work is kept then, and offered at the next start.
-- Only the app changed, not the crates that FerroSchem uses.
 
 ## Last completed slice: 7, the release pass (2026-12-23)
 The gates of [editor-plan.md](./editor-plan.md):

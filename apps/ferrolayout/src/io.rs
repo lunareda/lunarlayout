@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 
 use ferrolayout::mag::MAX_MAG_BYTES;
 use ferrolayout::{
@@ -11,6 +12,7 @@ use ferrolayout::{
     load_mag, parse_gds, parse_lyp, parse_lyrdb, parse_mag, render_png, render_svg,
 };
 use ferrolayout_engine::Editor;
+use ferrolayout_verify::{CellLibraries, NativeToolHost};
 use serde::Serialize;
 use thiserror::Error;
 
@@ -145,6 +147,8 @@ pub fn exec_file(
         (None, Some(_)) => Editor::blank("LIB", "top", pdk)?,
         (None, None) => Editor::new(Layout::new("LIB", 0.001)?, None)?,
     };
+    let host = Arc::new(NativeToolHost::default());
+    editor.use_files(Some(Arc::new(CellLibraries::new(host))));
     if pdk.is_some() {
         editor.execute("layout.tech.set", &serde_json::json!({ "pdk": pdk }))?;
     }

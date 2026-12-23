@@ -34,7 +34,7 @@ both, or use `Show in Schematic` from its tab.
 | P | Path | Click along the way. U and D change to the layer above or below, with a via |
 | C | Via | Click to join two layers with as many cuts as fit |
 | T | Label | Click to name a net |
-| I | Cell | Place another cell |
+| I | Cell | Place a cell of this layout, of the PDK's libraries or of another file |
 
 | Key | Action |
 |---|---|
@@ -49,6 +49,21 @@ both, or use `Show in Schematic` from its tab.
 
 With several shapes selected, the panel beside the drawing aligns, spreads, merges, cuts and grows them.
 On a phone, one finger moves the view and two zoom; drag what is selected to move it.
+
+## Cells from the PDK and from other files
+Take the Cell tool, open its list and type part of a name, such as `inv_1`. Each cell shows the library it is from. Pick
+one and click to place it. `From file...` does the same for any GDSII file, such as an SRAM block or an earlier
+design.
+
+- Only the picked cell and the cells it uses are copied. One undo takes them back.
+- The same cell is copied once, however often you place it.
+- When the layout has a different cell of that name, both are kept: the new one gets a name such as `inv_1_2`, and
+  FerroLayout says so.
+- A cell drawn for another PDK is placed only after you tick `Use anyway`.
+- A file whose dimensions do not fit the grid unit of the layout exactly is refused; nothing is rounded.
+- The FerroLayout app finds the PDKs in `$PDK_ROOT`, FerroSchem in the folder of its Preferences too.
+- In the browser, `From file...` always works. The PDK's libraries need FerroSchem's `sim-bridge` on the computer
+  that has the PDK.
 
 ## Check
 - **Live DRC** marks breaches of the main width, spacing, area and enclosure rules while you draw. A click on

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::super::LayoutViewState;
 use super::super::live::live_tools;
-use super::{Angles, EditTool, wire};
+use super::{Angles, EditTool, library, wire};
 use crate::chrome::ControlSink;
 use crate::controls::wrapped_list;
 use crate::layers::format_layer_label;
@@ -162,20 +162,7 @@ fn tool_settings(
             );
             sink.register_rect("layout.label_text", r.rect);
         }
-        EditTool::Place => {
-            let shown = if state.edit.place.cell.is_empty() {
-                "Choose a cell"
-            } else {
-                &state.edit.place.cell
-            };
-            let combo = wrapped_list(ui, "layout.place_cell", shown)
-                .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-                .show_ui(ui, |ui| cell_list(ui, editor))
-                .inner;
-            if let Some(Some(cell)) = combo {
-                state.edit.place.cell = cell;
-            }
-        }
+        EditTool::Place => library::cell_picker(ui, editor, &mut state.edit, sink),
         EditTool::Select | EditTool::Box | EditTool::Paint | EditTool::Polygon => {}
     }
     if matches!(state.edit.tool, EditTool::Polygon | EditTool::Path) {
@@ -223,27 +210,6 @@ fn filter(ui: &mut Ui, id: &str, hint: &str) -> String {
         ui.data_mut(|d| d.insert_temp(id, text.clone()));
     }
     text.trim().to_lowercase()
-}
-
-/// The cells that can be placed in the open one, and which was picked.
-fn cell_list(ui: &mut Ui, editor: &Editor) -> Option<String> {
-    let layout = editor.layout();
-    let needle = filter(ui, "cells", "Filter cells...");
-    let cells = layout
-        .cells
-        .iter()
-        .filter(|c| needle.is_empty() || c.name.to_lowercase().contains(&needle))
-        .take(MAX_LISTED)
-        .filter(|c| !layout.contains_cell(&c.name, editor.cell()));
-    let mut picked = None;
-    for cell in cells {
-        if ui.selectable_label(false, &cell.name).clicked() {
-            picked = Some(cell.name.clone());
-            ui.close_menu();
-            ui.memory_mut(egui::Memory::close_popup);
-        }
-    }
-    picked
 }
 
 /// What the user reads for a layer. A name from the layer properties serves where the file has none.

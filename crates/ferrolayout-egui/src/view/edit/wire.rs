@@ -233,7 +233,7 @@ pub(super) fn pdk_picker(
             }
         })
         .response
-        .on_hover_text("Wires and vias follow the rules of this PDK, and points its grid");
+        .on_hover_text("Wires and vias follow the rules of this PDK, points its grid, and its libraries have cells to place");
     sink.register_rect("layout.pdk", combo.rect);
 }
 

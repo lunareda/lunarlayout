@@ -187,11 +187,7 @@ impl LayoutView<'_> {
                 }
             }
             EditTool::Place => {
-                let layout = editor.layout();
-                let size = layout
-                    .cell_position(&edit.place.cell)
-                    .and_then(|i| editor.hierarchy().bbox(i));
-                if let Some(size) = size {
+                if let Some(size) = edit.place_outline(editor) {
                     let angle = f64::from(edit.place.turns % 4) * 90.0;
                     let t = Transform::gds(edit.place.mirror, 1.0, angle, at.0, at.1);
                     draw(&box_outline(&size.transformed(&t)), true);

@@ -12,6 +12,7 @@
 
 mod app;
 mod brand;
+mod cells;
 mod checks;
 mod document;
 mod io;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! What a run reads: layout files and PDK rule files.
+//! What is read: layout files, PDK rule files, and cell libraries.
 
 pub mod choose;
 pub mod files;
+pub mod library;
 pub mod pdk;

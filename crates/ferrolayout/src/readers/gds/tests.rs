@@ -4,7 +4,7 @@
 use super::gunzip_bounded;
 use super::record::rec;
 use crate::hier::Hierarchy;
-use crate::{BBox, DisplayOptions, LayoutError, build_display, parse_gds};
+use crate::{BBox, DisplayOptions, GdsLibrary, LayoutError, build_display, parse_gds};
 
 fn record(kind: u8, data: &[u8]) -> Vec<u8> {
     let mut data = data.to_vec();
@@ -229,5 +229,45 @@ fn reference_loops_and_deep_or_huge_hierarchies_stay_bounded() -> Result<(), Lay
     };
     let list = build_display(&deep, &hier, "c50007", &options)?;
     assert!(list.truncated);
+    Ok(())
+}
+
+#[test]
+fn one_cell_of_a_library_reads_without_the_others() -> Result<(), LayoutError> {
+    let bytes = library(&[
+        ("via", boundary(2, &BOX_100_200)),
+        (
+            "inv",
+            [sref("via", &[5, 5], &[], None), boundary(1, &BOX_100_200)].concat(),
+        ),
+        ("broken", boundary(1, &[7])),
+        ("lost", sref("nowhere", &[0, 0], &[], None)),
+        ("looped", sref("looped", &[0, 0], &[], None)),
+    ]);
+    assert!(parse_gds(&bytes).is_err(), "all of it cannot be read");
+    let file = GdsLibrary::open(bytes.clone())?;
+    let cells: Vec<_> = file.cells().collect();
+    assert_eq!(cells.first(), Some(&("via", false)));
+    assert_eq!(cells.get(1), Some(&("inv", true)));
+    let inv = file.read("inv")?;
+    let names: Vec<&str> = inv.cells.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["via", "inv"]);
+    let alone = library(&[
+        ("via", boundary(2, &BOX_100_200)),
+        (
+            "inv",
+            [sref("via", &[5, 5], &[], None), boundary(1, &BOX_100_200)].concat(),
+        ),
+    ]);
+    let alone = parse_gds(&alone)?;
+    assert_eq!((&inv.cells, &inv.layers), (&alone.cells, &alone.layers));
+
+    assert!(file.read("broken").is_err() && file.read("nobody").is_err());
+    let mut layout = crate::Layout::new("new", 0.001)?;
+    assert!(layout.import_cell(&file.read("lost")?, "lost").is_err());
+    assert!(layout.import_cell(&file.read("looped")?, "looped").is_err());
+    // A file that was cut off is not half a library.
+    let cut = bytes.get(..bytes.len() - 10).unwrap_or_default().to_vec();
+    assert!(GdsLibrary::open(cut).is_err() && GdsLibrary::open(Vec::new()).is_err());
     Ok(())
 }

@@ -135,6 +135,15 @@ pub(crate) struct LibrarySource {
 }
 
 impl LibrarySource {
+    /// Of a layout that was in no file yet.
+    pub fn new(name: &str) -> Self {
+        Self {
+            version: 600i16.to_be_bytes().to_vec(),
+            name: name.to_owned(),
+            ..Self::default()
+        }
+    }
+
     pub fn describes(&self, cell: &str) -> bool {
         self.context.iter().any(|(c, _)| c.as_deref() == Some(cell))
     }

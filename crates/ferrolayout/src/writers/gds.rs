@@ -71,11 +71,7 @@ impl WriteOptions {
 /// [`LayoutError::Invalid`] when the format cannot hold something: a layer without a GDSII number, a
 /// text that is too long, a placement that is skewed or too far out.
 pub fn write_gds(layout: &Layout, options: &WriteOptions) -> Result<Vec<u8>, LayoutError> {
-    let new = LibrarySource {
-        version: 600i16.to_be_bytes().to_vec(),
-        name: layout.name.clone(),
-        ..LibrarySource::default()
-    };
+    let new = LibrarySource::new(&layout.name);
     let source = layout.source.as_deref().unwrap_or(&new);
     let now = options.time.map(|t| {
         let one: Vec<u8> = t.iter().flat_map(|n| n.to_be_bytes()).collect();

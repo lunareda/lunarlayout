@@ -181,6 +181,19 @@ pub fn catalog() -> Vec<CommandMeta> {
             with_geometry(object(&["id"], json!({ "id": { "type": "integer" } }))),
         ),
         meta(
+            "layout.library.find",
+            "Find Library Cells",
+            false,
+            object(
+                &[],
+                json!({
+                    "query": { "type": "string", "description": "Words in the name, such as `inv_1`; all cells when left out" },
+                    "from": { "type": "string", "description": "Only this library or GDSII file, called as in `layout.instance.add`; all libraries of the layout's PDK when left out" },
+                    "limit": { "type": "integer", "description": "200 by default" }
+                }),
+            ),
+        ),
+        meta(
             "layout.instance.add",
             "Place Cell",
             true,
@@ -188,6 +201,8 @@ pub fn catalog() -> Vec<CommandMeta> {
                 &["of", "at"],
                 json!({
                     "of": { "type": "string", "description": "The cell to place in the open one" },
+                    "from": { "type": "string", "description": "Take the cell from here, with the cells it uses: a library of the layout's PDK, as in `sky130_fd_sc_hd`, or a GDSII file. The same cell is copied only once; one whose name is taken by another cell gets a new name, which the answer has under `renamed`" },
+                    "other_pdk": { "type": "boolean", "description": "Take it although its file is drawn for another PDK, whose layer numbers mean something else" },
                     "at": point(),
                     "name": { "type": "string", "description": "What the placement is called, such as the device of the schematic it stands for" },
                     "angle": { "type": "number", "description": "Degrees, counter-clockwise" },

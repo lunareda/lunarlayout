@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod library;
 mod tools;
 
 use ferrolayout::{Layout, WriteOptions, parse_gds};

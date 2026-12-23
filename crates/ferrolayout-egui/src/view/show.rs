@@ -277,6 +277,7 @@ impl<'a> LayoutView<'a> {
             info,
             click: state.probe.take_click(),
             commands: state.edit.take_commands(),
+            asks: state.edit.take_asks(),
         }
     }
 

@@ -238,9 +238,14 @@ fn instance_name(p: &Params<'_>) -> Result<Option<Option<String>>, EditError> {
 }
 
 pub(super) fn add_instance(work: &mut Work, params: &Value) -> Result<Value, EditError> {
+    let brought = super::library::bring(work, params)?;
     let state = &mut work.state;
     let p = Params::new(params, &state.layout, work.grid);
-    let of = placeable(state, p.require_text("of")?)?;
+    let of = match &brought {
+        Some(brought) => &brought.cell,
+        None => p.require_text("of")?,
+    };
+    let of = placeable(state, of)?;
     let at = p.point("at")?.ok_or_else(|| invalid("`at` is missing"))?;
     let array = array(
         copies(&p, "cols")?.unwrap_or(1),
@@ -264,7 +269,15 @@ pub(super) fn add_instance(work: &mut Work, params: &Value) -> Result<Value, Edi
     if p.flag("select")? {
         state.selection = [id].into();
     }
-    describe(state, id)
+    let mut out = describe(state, id)?;
+    if let (Some(brought), Some(o)) = (brought, out.as_object_mut()) {
+        let renamed = brought.renamed.iter();
+        let renamed = renamed.map(|(name, now)| json!({ "name": name, "now": now }));
+        let renamed: Value = renamed.collect();
+        o.insert("copied".to_owned(), json!(brought.copied));
+        o.insert("renamed".to_owned(), renamed);
+    }
+    Ok(out)
 }
 
 /// Change what is given of a placement; the rest of it stays, its id and properties too.
