@@ -66,3 +66,22 @@ fn differences_get_the_place_of_what_they_name() -> Result<(), Box<dyn std::erro
     );
     Ok(())
 }
+
+/// The grounds and supplies of the cells inside a design were kept apart, so it never matched.
+#[test]
+fn global_nets_become_pins_of_the_cells_below_the_top() {
+    let spice = ".subckt top a y\nX1 a y / mid\nC1 y 0 1p\n.ends\n\
+                 .subckt mid a y\nX1 a n\n+ inv m=1\nX2 n y own\nV1 a a2 0\n.ends\n\
+                 .subckt inv a y\nX1 a 0 VDD y nand\n.ends\n\
+                 .subckt own a vdd\nR1 a vdd 1k\n.ends\n.GLOBAL VDD\n";
+    assert_eq!(
+        globals::as_pins(spice, "TOP"),
+        ".subckt top a y\nX1 0 vdd a y / mid\nC1 y 0 1p\n.ends\n\
+         .subckt mid 0 vdd a y\nX1 0 vdd a n inv m=1\nX2 n y own\nV1 a a2 0\n.ends\n\
+         .subckt inv 0 vdd a y\nX1 a 0 VDD y nand\n.ends\n\
+         .subckt own a vdd\nR1 a vdd 1k\n.ends\n"
+    );
+    // Nothing below the top uses one: not touched.
+    let flat = "* a comment\n.subckt inv a y\nM1 y a 0 0 nfet\n.ends\n.GLOBAL VDD\n";
+    assert_eq!(globals::as_pins(flat, "inv"), flat);
+}

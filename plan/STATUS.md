@@ -5,6 +5,22 @@ The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-pl
 [ADR 0001](./adr/0001-layout-editor.md). All slices are done, and so are the ten features of its second part, tagged
 `v0.4.0`. FerroSchem is pinned to that tag.
 
+## Not tagged yet: Windows, and circuits drawn end to end (2026-12-23)
+Cells of the five FerroSchem examples were placed and wired by script on Windows 11, then taken through DRC, LVS and
+extraction on sky130A.
+- **Windows:** paths without the `\\?\` prefix, `klayout_app.exe`, no console windows, junctions where links are refused.
+- **LVS:** supplies that are global in the schematic (`.GLOBAL`) are pins of the cells below the top. KLayout's sky130
+  deck gets MIM capacitors, bipolar transistors and `special_nfet_01v8` in the form it measures them.
+- **Magic:** GDSII cells may come in any order.
+- **Placing devices:** a transistor taller than 15 um gets body contacts on both sides (latch-up rules LU.2 and LU.3).
+- **Extraction:** a cell that another cell of the file places can be extracted by itself. A testbench that reads a net
+  inside the cell gets a message that names it; ngspice only said "singular matrix".
+- **Editor:** the filter of a layer list starts empty each time the list opens.
+- *Known limits:* a label on a SKY130 metal itself (68/20) is no pin for Magic; it has to be on the pin layer (68/16).
+  Magic reports `rpm.1` on single 0.35 um high-resistance poly resistors, also on its own; KLayout finds
+  them correct. A finger wider than 30 um cannot meet LU.2 and LU.3: use `nf=2`.
+- *Not checked:* these changes on macOS and Linux.
+
 ## `v0.4.0`: ten features for drawing without another program (2026-12-23, [ADR 0003](./adr/0003-devices-and-schematic.md))
 - **Clipboard** (`commands/clip.rs`): `layout.clip.copy` gives text that `layout.clip.paste` takes in any layout,
   window or program. Cells come along; same name and contents are used again, as for library cells.

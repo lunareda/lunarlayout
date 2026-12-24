@@ -225,13 +225,18 @@ fn tool_settings(
 /// The text typed into the filter of an open list, kept while it is open.
 fn filter(ui: &mut Ui, id: &str, hint: &str) -> String {
     let id = ui.id().with(id);
-    let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_default();
+    let pass = ui.ctx().cumulative_pass_nr();
+    // A list that was closed and is open again starts empty, or typing goes on after the last text.
+    let mut text = ui
+        .data(|d| d.get_temp::<(String, u64)>(id))
+        .filter(|(_, shown)| pass <= shown + 1)
+        .map(|(text, _)| text)
+        .unwrap_or_default();
     let field = TextEdit::singleline(&mut text)
         .hint_text(hint)
         .desired_width(170.0);
-    if ui.add(field).changed() {
-        ui.data_mut(|d| d.insert_temp(id, text.clone()));
-    }
+    ui.add(field);
+    ui.data_mut(|d| d.insert_temp(id, (text.clone(), pass)));
     text.trim().to_lowercase()
 }
 

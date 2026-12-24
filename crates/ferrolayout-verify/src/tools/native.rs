@@ -113,7 +113,7 @@ impl ToolHost for NativeToolHost {
     fn resolve(&self, path: &str) -> Option<String> {
         fs::canonicalize(path)
             .ok()
-            .map(|p| p.to_string_lossy().into_owned())
+            .map(|p| plain_path(&p).to_string_lossy().into_owned())
     }
 
     fn list_dir(&self, path: &str) -> Vec<String> {
@@ -158,6 +158,7 @@ impl ToolHost for NativeToolHost {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         own_group(&mut cmd);
+        hide_console(&mut cmd);
 
         let started = Instant::now();
         let mut child = cmd.spawn().map_err(|e| {
@@ -283,14 +284,61 @@ fn link(target: &Path, at: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(target, at)
 }
 
+/// Windows lets only administrators and developer machines make symbolic links. A junction for a
+/// folder and a copy of a file need no special right.
 #[cfg(windows)]
 fn link(target: &Path, at: &Path) -> std::io::Result<()> {
-    if target.is_dir() {
-        std::os::windows::fs::symlink_dir(target, at)
-    } else {
-        std::os::windows::fs::symlink_file(target, at)
+    if !target.is_dir() {
+        return std::os::windows::fs::symlink_file(target, at)
+            .or_else(|_| fs::copy(target, at).map(|_| ()));
+    }
+    std::os::windows::fs::symlink_dir(target, at).or_else(|e| {
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/D", "/C", "mklink", "/J"])
+            .arg(at.to_string_lossy().replace('/', "\\"))
+            .arg(target.to_string_lossy().replace('/', "\\"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        hide_console(&mut cmd);
+        if cmd.status()?.success() {
+            Ok(())
+        } else {
+            Err(e)
+        }
+    })
+}
+
+/// `canonicalize` answers `\\?\C:\..` on Windows. A `/` does not separate folders in such a path,
+/// and the layout tools cannot read it, so an ordinary drive path is written as `C:/..`. Paths of
+/// other systems have no such prefix and stay as they are.
+fn plain_path(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if cfg!(windows) && rest.as_bytes().get(1) == Some(&b':') => {
+            PathBuf::from(rest.replace('\\', "/"))
+        }
+        _ => path.to_path_buf(),
     }
 }
+
+/// Windows opens a console window for each console program that a windowed app starts. In a terminal
+/// the program shares that one, and Ctrl+C must still reach it.
+#[cfg(windows)]
+fn hide_console(cmd: &mut Command) {
+    use std::io::IsTerminal as _;
+    use std::os::windows::process::CommandExt as _;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let terminal = std::io::stdin().is_terminal()
+        || std::io::stdout().is_terminal()
+        || std::io::stderr().is_terminal();
+    if !terminal {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+}
+
+#[cfg(not(windows))]
+fn hide_console(_cmd: &mut Command) {}
 
 /// Magic and Netgen are shell scripts that start the real program. With a process group of their
 /// own, both can be stopped together.
@@ -335,7 +383,7 @@ impl RunDir {
             // `create_dir` fails when the name is taken, so nobody can prepare the folder for us.
             match fs::create_dir(&dir) {
                 // macOS reaches its temporary folder through a link; tools print the real path.
-                Ok(()) => return Ok(Self(fs::canonicalize(&dir).unwrap_or(dir))),
+                Ok(()) => return Ok(Self(fs::canonicalize(&dir).map_or(dir, |p| plain_path(&p)))),
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
                 Err(e) => return Err(failed("create", &dir.to_string_lossy(), &e)),
             }

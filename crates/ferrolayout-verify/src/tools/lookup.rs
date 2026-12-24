@@ -74,8 +74,12 @@ impl ToolLookup for SystemLookup {
         }
         self.folders().iter().find_map(|dir| {
             let plain = dir.join(name);
-            [plain.with_extension("exe"), plain]
+            // KLayout's Windows program has a name of its own.
+            let windows = (cfg!(windows) && name == Path::new("klayout"))
+                .then(|| dir.join("klayout_app.exe"));
+            [Some(plain.with_extension("exe")), Some(plain), windows]
                 .into_iter()
+                .flatten()
                 .find(|p| is_program(p))
         })
     }

@@ -157,8 +157,7 @@ fn choose(
         ([], Ok(pdk)) => Err(wrong(&pdk.name)),
         ([], Err(e)) => Err(e),
         (many, _) => Err(VerifyError::Invalid(format!(
-            "which PDK? the layout is drawn for `{}`; pass `pdk` as one of: {}",
-            drawn.label(),
+            "which PDK? the layout suits more than one; pass `pdk` as one of: {}",
             many.join(", ")
         ))),
     }

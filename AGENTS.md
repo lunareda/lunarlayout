@@ -35,6 +35,10 @@ A crash or a bad save loses a user's work. This outranks features.
 - **Web first-class:** everything below the apps compiles for `wasm32-unknown-unknown`, without
   threads, files, clocks or processes; the host supplies those.
 - **Desktop, web and phone:** no essential action may need hover, right-click or a keyboard.
+- **One program on every system.** macOS, Linux, Windows and the web behave the same, and a fix for one must
+  not change the others. Keep a real difference in one small helper behind `cfg`. Take the `\\?\` prefix off
+  paths from `canonicalize`, build paths with `join`, and compare them as `Path`. `plan/STATUS.md` names any
+  system a change to paths, tool lookup or starting programs has not been checked on.
 - **Host look:** the widget draws with the host's colours (`LayoutViewStyle`); `cargo xtask
   ui-components` fails on raw windows, areas and colours elsewhere.
 - **Dependencies** must be GPL-3.0-or-later compatible.

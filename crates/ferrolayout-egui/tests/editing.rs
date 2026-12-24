@@ -442,6 +442,75 @@ fn the_tools_fit_a_narrow_window() -> Result {
     Ok(())
 }
 
+/// One frame of the drawing tools alone: the words on screen, and where they are.
+fn tools_frame(s: &mut Screen, events: Vec<Event>) -> Vec<(String, Pos2)> {
+    s.time += 0.1;
+    let input = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(900.0))),
+        time: Some(s.time),
+        events,
+        ..RawInput::default()
+    };
+    let shown = s.ctx.clone().run(input, |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                let sink = &mut NoopControlSink;
+                ferrolayout_egui::edit_tools(ui, &s.editor, &[], &mut s.view, sink);
+            });
+        });
+    });
+    let words = shown.shapes.iter().filter_map(|drawn| match &drawn.shape {
+        egui::Shape::Text(t) => Some((
+            t.galley.text().to_owned(),
+            t.visual_bounding_rect().center(),
+        )),
+        _ => None,
+    });
+    words.collect()
+}
+
+/// A list opened a second time used to start with the text typed the first time.
+#[test]
+fn a_list_opened_again_starts_with_an_empty_filter() -> Result {
+    const HINT: &str = "Filter, or type 68/20";
+    let mut s = Screen::new()?;
+    let mut words = tools_frame(&mut s, vec![]);
+    let place = |words: &[(String, Pos2)], want: &dyn Fn(&str) -> bool| {
+        words.iter().find(|(w, _)| want(w)).map(|w| w.1)
+    };
+    let press = |s: &mut Screen, pos: Pos2| {
+        s.time += 1.0;
+        tools_frame(s, vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            let button = PointerButton::Primary;
+            let modifiers = Modifiers::NONE;
+            tools_frame(
+                s,
+                vec![Event::PointerButton {
+                    pos,
+                    button,
+                    pressed,
+                    modifiers,
+                }],
+            );
+        }
+        tools_frame(s, vec![]);
+        tools_frame(s, vec![])
+    };
+    let list = place(&words, &|w| w.contains("68/20")).ok_or("no layer list")?;
+    for typed in ["poly", "metal"] {
+        words = press(&mut s, list);
+        let field = place(&words, &|w| w == HINT).ok_or("the filter is not empty")?;
+        press(&mut s, field);
+        tools_frame(&mut s, vec![Event::Text(typed.to_owned())]);
+        words = tools_frame(&mut s, vec![]);
+        assert!(place(&words, &|w| w == typed).is_some(), "{words:?}");
+        words = press(&mut s, list);
+        assert!(place(&words, &|w| w == typed).is_none(), "still open");
+    }
+    Ok(())
+}
+
 /// A text in the filters must not make the panel grow with every frame, until no drawing is left.
 #[test]
 fn a_filter_leaves_its_panel_as_wide_as_it_is() -> Result {

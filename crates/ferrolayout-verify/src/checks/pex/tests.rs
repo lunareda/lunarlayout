@@ -49,5 +49,12 @@ fn the_layout_takes_the_place_of_the_cell_with_pins_joined_by_name() -> Result<(
     let map = BTreeMap::from([("GND".to_owned(), "vss".to_owned())]);
     assert!(splice_extracted(&renamed, &pex, &map)?.contains("Xlayout y vss a vdd"));
     assert!(splice_extracted("x1 a b thing\n", &pex, &BTreeMap::new()).is_err());
+
+    // The layout has no such net. Only saving or measuring it is no reason to stop.
+    let inside = format!(".save v(x1.mid)\n{deck}");
+    assert!(splice_extracted(&inside, &pex, &BTreeMap::new()).is_ok());
+    let inside = format!("B1 p 0 V=v(out)-v(X1.Mid)\n{deck}");
+    let refused = splice_extracted(&inside, &pex, &BTreeMap::new());
+    assert!(refused.is_err_and(|e| e.to_string().contains("`x1.mid`")));
     Ok(())
 }

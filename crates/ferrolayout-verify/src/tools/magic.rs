@@ -52,9 +52,11 @@ pub(crate) fn load_steps(
         LayoutFormat::Gds if flatten_small_cells => {
             // As the PDKs' own DRC scripts do: contacts in cells of their own only pass when merged
             // with their surroundings.
-            "gds flatglob *__example_*\ngds flatten true\ngds read design.gds".to_owned()
+            "gds flatglob *__example_*\ngds flatten true\ngds ordering on\ngds read design.gds"
+                .to_owned()
         }
-        LayoutFormat::Gds => "gds read design.gds".to_owned(),
+        // A file may hold a cell before the cells inside it. Magic reads it so too, but calls it an error.
+        LayoutFormat::Gds => "gds ordering on\ngds read design.gds".to_owned(),
         LayoutFormat::Mag => "path search \"./design [path search]\"".to_owned(),
     };
     let known = match source.format {

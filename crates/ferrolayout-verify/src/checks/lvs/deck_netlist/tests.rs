@@ -39,3 +39,17 @@ fn netlist_is_put_in_words_klayout_reads_and_names_lead_back() {
     assert_eq!(n.problems.len(), 1);
     assert_eq!(n.without_contents(&BTreeSet::new()), ["ghost"]);
 }
+
+#[test]
+fn devices_of_sky130_are_written_as_its_deck_measures_them() {
+    let spice = ".subckt top a b\nXC1 a b sky130_fd_pr__cap_mim_m3_1 W=7 L=5 m=2\n\
+                 XQ1 b b a sky130_fd_pr__pnp_05v5_W0p68L0p68 m=8\n\
+                 XM1 a b b b sky130_fd_pr__special_nfet_01v8 L=0.15 W=1\n.ends\n";
+    let n = DeckNetlist::new(spice, "top");
+    assert_eq!(
+        n.text,
+        ".subckt top a b\nC1 a b sky130_fd_pr__model__cap_mim W=7 L=5 m=2 A=35 P=24\n\
+         XQ1 b b a sky130_fd_pr__pnp_05v5_W0p68L0p68 m=8 NE=8\n\
+         XM1 a b b b sky130_fd_pr__nfet_01v8 L=0.15 W=1\n.ends\n"
+    );
+}

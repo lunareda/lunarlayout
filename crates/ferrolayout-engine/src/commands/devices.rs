@@ -31,6 +31,9 @@ use crate::{EditError, Editor, Work};
 const MAX_DEVICES: usize = 20_000;
 /// Free room between rows, for wires, in nanometres. Wells of different nets need 1.8 um at most.
 const BETWEEN_ROWS: i32 = 2_000;
+/// Farthest that any part of a transistor may be from the contacts of its body, in nanometres: the strictest
+/// rule of the PDKs, against latch-up.
+const BODY_REACH: i32 = 15_000;
 /// From what is in the cell already to the new devices, in nanometres.
 const BESIDE: i32 = 5_000;
 /// A row this long, in nanometres, is always fine; longer ones when there are very many devices.
@@ -430,7 +433,8 @@ impl<'a> Placer<'a> {
         })
     }
 
-    /// Place one row with its tie, from `y` up. Returns where the next row can start.
+    /// Place one row with its tie, from `y` up, and a second one on the other side of tall transistors.
+    /// Returns where the next row can start.
     fn row(
         &mut self,
         t: &Transistor,
@@ -449,13 +453,29 @@ impl<'a> Placer<'a> {
         // N: tie, active areas, gate contacts. P: the same upside down.
         let marks = t.under.iter().chain(t.over);
         let under = marks.map(|(_, by)| *by).max().unwrap_or(0);
-        let low = y + if p_type { 0 } else { under };
+        let mut tallest = 0;
+        for item in row {
+            if let Some((_, d)) = self.drawn.values().find(|(name, _)| *name == item.cell) {
+                tallest = tallest.max(d.active[3].saturating_sub(item.corner.1));
+            }
+        }
+        let second = tallest.saturating_add(apart) > BODY_REACH;
+        let more = if second { tie_h + apart } else { 0 };
+        let low = y + if p_type { more } else { under };
         let (tie_y, devices_y) = if p_type {
             (low + height + apart, low + height)
         } else {
             (low, low + tie_h + apart)
         };
         self.put(&name, None, (0, tie_y), false, (1, 0), start)?;
+        let far_y = if p_type {
+            low - more
+        } else {
+            devices_y + height + apart
+        };
+        if second {
+            self.put(&name, None, (0, far_y), false, (1, 0), start)?;
+        }
         // What the active areas take up, and all of it with the poly: across, and up from the active areas'
         // lower edge.
         let mut active = [0, 0, tie.active[2], 0];
@@ -501,10 +521,11 @@ impl<'a> Placer<'a> {
         }
         let wells = t.under.iter().map(|mark| (mark, active));
         for ((gds, by), [x0, _, x1, high]) in wells.chain(t.over.iter().map(|m| (m, outline))) {
-            let (from, to) = if p_type {
-                (devices_y - high, tie_y + tie_h)
-            } else {
-                (tie_y, devices_y + high)
+            let (from, to) = match (p_type, second) {
+                (true, false) => (devices_y - high, tie_y + tie_h),
+                (true, true) => (far_y, tie_y + tie_h),
+                (false, false) => (tie_y, devices_y + high),
+                (false, true) => (tie_y, far_y + tie_h),
             };
             let boxed: Nm = [x0 - by, from - by, x1 + by, to + by];
             let kind = rect(&self.units, boxed, (start.x, start.y))?;
@@ -515,7 +536,8 @@ impl<'a> Placer<'a> {
             let id = self.work.state.current_mut()?.add_shape(layer, kind, None);
             self.work.state.selection.insert(id);
         }
-        Ok(tie_y.max(devices_y + height) + tie_h + under + BETWEEN_ROWS)
+        let top = tie_y.max(devices_y + height + if p_type { 0 } else { more });
+        Ok(top + tie_h + under + BETWEEN_ROWS)
     }
 
     /// Cells of the layout in rows above everything else, each on a line.

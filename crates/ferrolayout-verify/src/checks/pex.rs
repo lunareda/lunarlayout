@@ -60,8 +60,13 @@ pub fn run_pex(
         ("", "")
     };
     // Flat, because the capacitance between a wire and the inside of a cell it crosses belongs to neither.
+    // Magic keeps a cell that others of the file use, so those go first, or the flat copy cannot have its name.
     let steps = format!(
-        "{load}flatten fs_flat\nload fs_flat\ncellname delete {word}\ncellname rename fs_flat {word}\n\
+        "{load}flatten fs_flat\nload fs_flat\n\
+         proc fs_drop {{cell}} {{\n\
+         foreach parent [cellname list parents $cell] {{ fs_drop $parent }}\n\
+         if {{[lsearch -exact [cellname list allcells] $cell] >= 0}} {{ cellname delete $cell }}\n}}\n\
+         fs_drop {word}\ncellname rename fs_flat {word}\n\
          select top cell\nfile mkdir ext\nextract path ./ext\n{}extract all\n\
          ext2spice lvs\next2spice cthresh 0\n{}ext2spice subcircuit top on\n\
          ext2spice -p ./ext -o layout.spice\n",
@@ -262,6 +267,14 @@ pub fn splice_extracted(
         )));
     }
 
+    if let Some(net) = inner_net_of_a_source(deck, &cell) {
+        return Err(VerifyError::Invalid(format!(
+            "a source of the testbench reads `{net}`, a net inside `{}`, which its layout does not have; \
+             give that net a pin, or use a testbench that reads only the pins",
+            pex.cell
+        )));
+    }
+
     let inner = format!("{}__layout", pex.cell);
     let mut out: Vec<String> = lines
         .get(..header_end)
@@ -294,6 +307,35 @@ pub fn splice_extracted(
             .map(|l| (*l).to_owned()),
     );
     Ok(out.join("\n") + "\n")
+}
+
+/// A net inside an instance of `cell` that a source of the testbench calculates with, as `x1.e3` in
+/// `B1 a 0 V=v(x1.e3)`. ngspice only calls the matrix singular when the net is gone.
+fn inner_net_of_a_source(deck: &str, cell: &str) -> Option<String> {
+    let deck = deck.to_ascii_lowercase();
+    let mut top = Vec::new();
+    let (mut depth, mut script) = (0usize, false);
+    for card in cards(&deck) {
+        match card.split_whitespace().next().unwrap_or_default() {
+            ".subckt" => depth += 1,
+            ".ends" => depth = depth.saturating_sub(1),
+            ".control" => script = true,
+            ".endc" => script = false,
+            _ if depth == 0 && !script => top.push(card),
+            _ => {}
+        }
+    }
+    let instances: Vec<String> = top
+        .iter()
+        .filter(|c| c.starts_with('x'))
+        .filter(|c| c.split_whitespace().any(|w| w == cell))
+        .filter_map(|c| c.split_whitespace().next().map(|name| format!("{name}.")))
+        .collect();
+    top.iter()
+        .filter(|c| c.starts_with(['b', 'e', 'g']))
+        .flat_map(|c| c.split(|ch: char| ch.is_whitespace() || "(),=+-*/{}'".contains(ch)))
+        .find(|word| instances.iter().any(|i| word.starts_with(i.as_str())))
+        .map(str::to_owned)
 }
 
 fn names(list: &[String]) -> String {

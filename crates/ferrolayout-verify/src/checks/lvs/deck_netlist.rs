@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A schematic netlist in the words KLayout's LVS decks can read.
 //!
-//! Netgen reads nearly any SPICE. KLayout stops at the first line it does not know, so three things are
-//! put right first: only the cells in use are kept, 0 V sources become plain wires, and resistors name
-//! their substrate as an ordinary pin.
+//! Netgen reads nearly any SPICE. KLayout stops at the first line it does not know, so some things are
+//! put right first: only the cells in use are kept, 0 V sources become plain wires, resistors name their
+//! substrate as an ordinary pin, and devices of SKY130 are written as its deck measures them.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+mod sky130;
 
 use super::{Names, cards, key};
 
@@ -60,7 +62,7 @@ impl DeckNetlist {
                 }
                 (_, Some(name)) => {
                     if let Some(body) = bodies.get_mut(name) {
-                        body.push(card);
+                        body.push(sky130::for_deck(card));
                     }
                 }
                 _ => {}

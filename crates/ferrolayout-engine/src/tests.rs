@@ -275,6 +275,26 @@ fn devices_of_a_schematic_are_placed_once_and_known_again_from_the_file() -> Res
 }
 
 #[test]
+fn a_tall_transistor_has_contacts_of_its_body_on_both_sides() -> Result {
+    for (kind, model) in [("n", "nfet"), ("p", "pfet")] {
+        for (width, ties) in [(10, 1), (20, 2)] {
+            let mut e = Editor::blank("test", "top", Some("sky130A"))?;
+            let netlist = format!(
+                ".subckt top d g s b\nXM1 d g s b sky130_fd_pr__{model}_g5v0d10v5 L=0.5 W={width}\n.ends\n"
+            );
+            e.execute("layout.devices.place", &json!({ "netlist": netlist }))?;
+            let items = e.execute("layout.items", &json!({}))?;
+            let placed = items["instances"].as_array().ok_or("no instances")?;
+            let tie = |i: &&Value| i["of"].as_str().is_some_and(|of| of.contains("_tie_"));
+            assert_eq!(placed.iter().filter(tie).count(), ties, "{kind} {width}");
+            let found = e.execute("layout.check", &json!({}))?;
+            assert_eq!(found["count"], 0, "{kind} {width}: {found}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_host_can_make_one_step_of_several_edits_and_tell_what_they_did() -> Result {
     let mut e = editor()?;
     let before = e.clone();

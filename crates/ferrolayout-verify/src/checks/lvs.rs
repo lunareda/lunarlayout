@@ -14,6 +14,7 @@ use crate::netgen::{self, Difference, Verdict};
 use crate::{Pdk, VerifyError, magic};
 
 mod deck_netlist;
+mod globals;
 mod klayout;
 mod places;
 
@@ -117,7 +118,7 @@ impl SchematicNetlist<'_> {
     /// Its text, when it holds the cell to compare.
     fn checked(&self) -> Result<String, VerifyError> {
         if Names::of(self.spice).defined.contains(&key(self.cell)) {
-            return Ok(self.spice.to_owned());
+            return Ok(globals::as_pins(self.spice, self.cell));
         }
         Err(VerifyError::Invalid(format!(
             "the schematic netlist has no subcircuit `{}`",
