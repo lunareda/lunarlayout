@@ -194,6 +194,8 @@ pub struct LayoutViewState {
     popup_open: bool,
     /// The place last shown, outlined, in database units.
     highlight: Option<[f64; 4]>,
+    /// What the host found by name, in micrometres.
+    found: Vec<Vec<[f64; 2]>>,
     /// The middle and scale other cells of this layout were left at.
     places: HashMap<String, ((f64, f64), f64)>,
     /// Width and height of the view in the last frame.
@@ -290,6 +292,7 @@ impl LayoutViewState {
             || self.selected.is_some()
             || self.box_zoom_start.is_some()
             || self.highlight.is_some()
+            || !self.found.is_empty()
             || self.focus.is_some()
             || self.analysis.has_work()
             || self.probe.shows_any()
@@ -304,6 +307,7 @@ impl LayoutViewState {
             return;
         }
         self.highlight = None;
+        self.found.clear();
         self.box_zoom_start = None;
         self.selected = None;
         self.ruler.active = false;
@@ -372,6 +376,7 @@ impl LayoutViewState {
         self.cache = None;
         self.selected = None;
         self.highlight = None;
+        self.found.clear();
         if self.pending_um.is_none() {
             self.active_marker = None;
         }

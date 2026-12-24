@@ -42,9 +42,9 @@ impl Differences {
     }
 }
 
-/// The box around `place`: left, bottom, right, top.
-fn around(place: &DifferencePlace) -> Option<[f64; 4]> {
-    let points = place.outlines.iter().flatten();
+/// The box around `outlines`: left, bottom, right, top.
+fn around(outlines: &[Vec<[f64; 2]>]) -> Option<[f64; 4]> {
+    let points = outlines.iter().flatten();
     points.fold(None, |all: Option<[f64; 4]>, &[x, y]| {
         let [x0, y0, x1, y1] = all.unwrap_or([x, y, x, y]);
         Some([x0.min(x), y0.min(y), x1.max(x), y1.max(y)])
@@ -52,10 +52,21 @@ fn around(place: &DifferencePlace) -> Option<[f64; 4]> {
 }
 
 impl LayoutViewState {
+    /// Mark `outlines`, in micrometres of the top cell shown, and zoom to them: what the host found by its
+    /// name. They stay until Esc or until something else is shown. `false` when there are none.
+    pub fn show_found(&mut self, outlines: Vec<Vec<[f64; 2]>>) -> bool {
+        let area = around(&outlines);
+        self.found = outlines;
+        if let Some(area) = area {
+            self.zoom_to_um(area);
+        }
+        area.is_some()
+    }
+
     /// Go to difference `index`. Returns the cell to open for it, or `None` when it has no place.
     pub fn show_difference(&mut self, index: usize) -> Option<String> {
         let place = self.differences.places.get(index)?;
-        let (area, cell) = (around(place)?, place.cell.clone());
+        let (area, cell) = (around(&place.outlines)?, place.cell.clone());
         self.differences.shown = Some(index);
         self.differences.hide = false;
         self.active_marker = None;
@@ -105,32 +116,47 @@ impl LayoutView<'_> {
         if state.differences.hide {
             return;
         }
-        let color = self.style.marker;
-        let per_um = 1.0 / self.layout.dbu_um;
-        let screen = rect.expand(MIN_MARKER_PX);
         for (i, place) in state
             .differences
             .placed()
             .filter(|(_, p)| p.cell == self.cell)
         {
             let shown = state.differences.shown == Some(i);
-            let stroke = Stroke::new(if shown { 3.0_f32 } else { 1.0 }, color);
-            for outline in &place.outlines {
-                let to = |&[x, y]: &[f64; 2]| state.to_screen(rect, (x * per_um, y * per_um));
-                let points: Vec<Pos2> = outline.iter().map(to).collect();
-                let bounds = Rect::from_points(&points);
-                if !screen.intersects(bounds) {
-                    continue;
-                }
-                if bounds.width().max(bounds.height()) < MIN_MARKER_PX {
-                    painter.circle_stroke(bounds.center(), MIN_MARKER_PX / 2.0, stroke);
-                    continue;
-                }
-                if shown && points.len() == 4 {
-                    painter.rect_filled(bounds, 0.0, color.gamma_multiply(0.25));
-                }
-                painter.add(Shape::closed_line(points, stroke));
+            self.paint_outlines(painter, rect, state, &place.outlines, shown);
+        }
+    }
+
+    pub(super) fn paint_found(&self, painter: &egui::Painter, rect: Rect, state: &LayoutViewState) {
+        self.paint_outlines(painter, rect, state, &state.found, true);
+    }
+
+    fn paint_outlines(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        state: &LayoutViewState,
+        outlines: &[Vec<[f64; 2]>],
+        shown: bool,
+    ) {
+        let color = self.style.marker;
+        let per_um = 1.0 / self.layout.dbu_um;
+        let screen = rect.expand(MIN_MARKER_PX);
+        let stroke = Stroke::new(if shown { 3.0_f32 } else { 1.0 }, color);
+        for outline in outlines {
+            let to = |&[x, y]: &[f64; 2]| state.to_screen(rect, (x * per_um, y * per_um));
+            let points: Vec<Pos2> = outline.iter().map(to).collect();
+            let bounds = Rect::from_points(&points);
+            if !screen.intersects(bounds) {
+                continue;
             }
+            if bounds.width().max(bounds.height()) < MIN_MARKER_PX {
+                painter.circle_stroke(bounds.center(), MIN_MARKER_PX / 2.0, stroke);
+                continue;
+            }
+            if shown && points.len() == 4 {
+                painter.rect_filled(bounds, 0.0, color.gamma_multiply(0.25));
+            }
+            painter.add(Shape::closed_line(points, stroke));
         }
     }
 }

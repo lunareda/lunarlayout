@@ -7,6 +7,7 @@ pub mod display;
 pub(crate) mod geom;
 pub mod hier;
 pub mod markers;
+pub mod names;
 pub mod net;
 pub mod path;
 pub mod query;

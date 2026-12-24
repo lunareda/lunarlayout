@@ -16,6 +16,8 @@ For the digital design work in FerroSchem (its `plan/digital-plan.md`, target 6)
 - **Large blocks:** a cell with more than 5,000 items gets an index of where they are when it is first drawn. A block with
   42 million shapes (a DEF file of 515 MB) opens in 3.5 s. A redraw took about 380 ms however far in; it takes 0.03 ms to 28 ms
   now, after 1.2 s for the first. From afar the largest shapes are drawn, not the first ones of the file.
+- **Names and places** (`view/names.rs`): `names_at` says which net and cell are at a point, `find_names` gives the outlines of
+  nets and cells by name, and the view marks them with `show_found` until Esc.
 - *Known limits:* LEF and DEF are only read, and not checked: the insides of the cells are not in them. A cell edited in the
   editor is looked through item by item as before. Layers of an unknown PDK have no numbers, so such a block cannot be saved
   as GDSII. In a browser a DEF opens without LEF files, so its cells and most vias are missing. `CUTPATTERN` of generated vias

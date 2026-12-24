@@ -4,8 +4,8 @@
 use ferrolayout::region::flat_outlines;
 use ferrolayout::{
     BBox, DisplayItem, DisplayOptions, Hierarchy, Layout, LayoutError, LefLibrary, MarkerShape,
-    StipplePattern, build_display, load_mag, needed_macros, net_name, parse_def, parse_lef,
-    parse_lyp, parse_lyrdb, parse_mag,
+    StipplePattern, build_display, find_names, load_mag, names_at, needed_macros, net_name,
+    parse_def, parse_lef, parse_lyp, parse_lyrdb, parse_mag,
 };
 
 const CHILD: &str = "magic\ntech sky130A\nmagscale 1 2\ntimestamp 1\n<< metal1 >>\n\
@@ -220,6 +220,18 @@ fn a_routed_block_is_put_together_from_def_and_lef() -> Result<(), LayoutError> 
         .iter()
         .filter_map(|s| net_name(s.extras.as_deref()));
     assert!(nets.clone().any(|n| n == "clk") && nets.clone().any(|n| n == "VPWR"));
+
+    // What the file names can be found by its name, and by its place.
+    let clk = find_names(&layout, &hier, "top", &["clk".to_owned()]);
+    assert_eq!(clk.len(), 5, "a pin, two wires and two vias");
+    assert_eq!(
+        find_names(&layout, &hier, "top", &["u".to_owned()]).len(),
+        1
+    );
+    let at = |x, y| names_at(&layout, &hier, "top", (x, y), None);
+    assert_eq!(at(5000.0, 3000.0).net.as_deref(), Some("clk"));
+    let cell = Some(("s".to_owned(), "cell".to_owned()));
+    assert_eq!(at(4500.0, 1200.0).instance, cell);
 
     for end in 0..DEF.trim_end().len() {
         let cut = parse_def(DEF.get(..end).unwrap_or(""), &LefLibrary::default());

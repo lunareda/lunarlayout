@@ -248,6 +248,7 @@ impl<'a> LayoutView<'a> {
             self.paint_markers(&painter, rect, state);
         }
         self.paint_differences(&painter, rect, state);
+        self.paint_found(&painter, rect, state);
         if let Some([x0, y0, x1, y1]) = state.highlight {
             let a = state.to_screen(rect, (x0, y0));
             let b = state.to_screen(rect, (x1, y1));

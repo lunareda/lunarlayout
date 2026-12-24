@@ -21,6 +21,7 @@
 //! - [`render`]: SVG and PNG output.
 //! - [`net`], [`devices`], [`section`]: tracing a net, finding transistor gates, and cutting a
 //!   cross-section, all over a [`DisplayList`].
+//! - [`names`]: nets and instances by name, in a block whose file names them.
 //! - [`region`]: union, cut and intersection of areas, and growing them.
 //! - [`drc`]: width, spacing, area and enclosure checked while drawing.
 //! - [`circuit`]: the nets and devices of a cell, and which of a netlist they are.
@@ -57,7 +58,7 @@ mod writers;
 use readers::xml;
 pub use readers::{gds, lefdef, lyp, lyrdb, mag};
 use view::geom;
-pub use view::{devices, display, hier, markers, net, path, query, render, section};
+pub use view::{devices, display, hier, markers, names, net, path, query, render, section};
 
 pub use compare::{CellChange, changed_cells};
 pub use devices::{Gate, Gates, find_gates};
@@ -76,6 +77,7 @@ pub use model::{
     ArraySpec, BBox, Cell, CellRef, ItemId, Layer, LayerId, Layout, PathEnds, Point, Shape,
     ShapeKind, Step, Transform,
 };
+pub use names::{NamesAt, find_names, names_at};
 pub use net::{NetTrace, conductor_at, trace_net};
 pub use path::path_outline;
 pub use query::{HitResult, SpatialIndex, hit_test_display, shape_covers, snap_display};
