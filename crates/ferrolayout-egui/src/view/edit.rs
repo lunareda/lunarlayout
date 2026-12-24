@@ -224,6 +224,7 @@ pub struct EditState {
     notice: Option<String>,
     form: Option<item::Form>,
     wire: wire::Wire,
+    sent: Option<wire::Sent>,
     shapes: shapes::ShapeForm,
     library: library::Library,
     device: device::Device,
@@ -256,6 +257,7 @@ impl Default for EditState {
             notice: None,
             form: None,
             wire: wire::Wire::default(),
+            sent: None,
             shapes: shapes::ShapeForm::default(),
             library: library::Library::default(),
             device: device::Device::default(),
@@ -283,6 +285,12 @@ impl EditState {
     /// Ask for a command; the host gets it with the next response of the view.
     pub fn push(&mut self, id: &'static str, params: Value) {
         self.pending.push(LayoutCommand { id, params });
+    }
+
+    /// As [`Self::push`], for a field that was left: before what else happened in this frame. The tap
+    /// that left it may have been on Undo or Up, and those are meant to come after it.
+    fn push_first(&mut self, id: &'static str, params: Value) {
+        self.pending.insert(0, LayoutCommand { id, params });
     }
 
     pub(super) fn take_commands(&mut self) -> Vec<LayoutCommand> {
@@ -320,6 +328,8 @@ impl EditState {
         if self.is_busy() {
             self.drop_work();
         } else if self.tool != EditTool::Select {
+            // With what was to be pasted, or Q would go on turning that.
+            self.drop_work();
             self.tool = EditTool::Select;
         } else {
             self.push("layout.select.set", json!({ "ids": [] }));

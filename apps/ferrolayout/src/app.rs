@@ -24,7 +24,7 @@ use crate::checks::run::Check;
 use crate::document::Document;
 use crate::io::{AppError, load_lyp_file, load_lyrdb_file};
 use crate::recovery::{Left, Recovery};
-use crate::save::write_file;
+use crate::save::{as_gds, plain_name, write_file};
 use crate::schematic::Schematic;
 
 /// Where the settings of the checks are kept from one run to the next.
@@ -94,7 +94,7 @@ impl FerroLayoutApp {
             menu: None,
         };
         if let Some(path) = initial_layout {
-            app.show(Document::open(&path));
+            app.show(Document::open(&path, &app.checks.settings.pdk_root));
         }
         if let Some(path) = initial_lyp {
             app.open_lyp(path);
@@ -188,14 +188,20 @@ impl FerroLayoutApp {
                         .pick_file()
                 });
                 if let Some(path) = path {
-                    self.show(Document::open(&path));
+                    self.show(Document::open(&path, &self.checks.settings.pdk_root));
                 }
             }
             Next::Recover(left) => {
                 if self.show(Document::recovered(&left)) {
                     // Kept again as this window's own work before the old copy goes.
-                    self.recovery.keep_now(self.doc.as_ref(), false);
-                    left.discard();
+                    match self.recovery.keep_now(self.doc.as_ref()) {
+                        Ok(()) => left.discard(),
+                        Err(e) => {
+                            self.status_error = Some(format!(
+                                "Save this layout: no copy of it can be kept aside. {e}"
+                            ));
+                        }
+                    }
                     self.left.retain(|l| *l != left);
                 }
             }
@@ -219,23 +225,34 @@ impl FerroLayoutApp {
             Some(path) => path,
             None => {
                 let name = doc.name();
-                let stem = name.split('.').next().unwrap_or("layout");
+                let stem = plain_name(&name);
                 let mut dialog = rfd::FileDialog::new()
                     .set_file_name(format!("{stem}.gds"))
                     .add_filter("GDSII", &["gds", "gz"]);
-                if let Some(folder) = doc.path.as_deref().and_then(std::path::Path::parent) {
+                if let Some(folder) = doc.path.as_deref().and_then(Path::parent) {
                     dialog = dialog.set_directory(folder);
                 }
-                let Some(mut path) = dialog.save_file() else {
+                let Some(chosen) = dialog.save_file() else {
                     return;
                 };
-                if path.extension().is_none() {
-                    path.set_extension("gds");
+                let path = as_gds(chosen.clone());
+                // The dialog asked about the name that was typed, not about this one.
+                if path != chosen && path.exists() {
+                    self.ask = Some(Ask::Replace(path, next));
+                    return;
                 }
                 path
             }
         };
-        match doc.save(&path) {
+        self.save_to(ctx, &path, next);
+    }
+
+    /// Save to `path` and then do `next`.
+    fn save_to(&mut self, ctx: &egui::Context, path: &Path, next: Option<Next>) {
+        let Some(doc) = &mut self.doc else {
+            return;
+        };
+        match doc.save(path) {
             Ok(()) => {
                 self.status_error = None;
                 if let Some(next) = next {
@@ -417,8 +434,8 @@ impl FerroLayoutApp {
                     edit_tools(ui, editor, &doc.styles, &mut self.view, sink);
                 } else {
                     ui.weak(
-                        "Magic layouts can be viewed here, not changed: their layers have no GDSII \
-                         numbers. Export the layout as GDSII to edit it.",
+                        "This layout can be viewed here, not changed: its layers have no GDSII numbers. \
+                         Export it as GDSII to edit it.",
                     );
                 }
             });
@@ -593,7 +610,10 @@ impl eframe::App for FerroLayoutApp {
         // Every edge panel must be added before the central one, so the status bar shows what the
         // view reported last frame.
         egui::TopBottomPanel::bottom("ferrolayout_status").show(ctx, |ui| {
-            ui.label(RichText::new(self.status_line()).small());
+            ui.horizontal(|ui| {
+                self.warnings(ui);
+                ui.label(RichText::new(self.status_line()).small());
+            });
         });
         if self.doc.is_some() {
             let commands = self.layout_panels(ctx);
@@ -619,9 +639,13 @@ impl eframe::App for FerroLayoutApp {
             });
         }
         self.questions(ctx);
-        let again = self.recovery.follow(self.doc.as_ref());
-        if self.doc.as_ref().is_some_and(Document::is_modified) {
+        if let Some(again) = self.recovery.follow(self.doc.as_ref()) {
             ctx.request_repaint_after(again);
+        }
+        if let Some(e) = self.recovery.take_failure() {
+            self.status_error = Some(format!(
+                "Save your work: no copy of it can be kept aside. {e}"
+            ));
         }
     }
 
@@ -635,7 +659,8 @@ impl eframe::App for FerroLayoutApp {
         if self.closing {
             self.recovery.clear();
         } else {
-            self.recovery.keep_now(self.doc.as_ref(), true);
+            let _ = self.recovery.keep_now(self.doc.as_ref());
         }
+        self.recovery.finish();
     }
 }

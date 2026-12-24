@@ -40,11 +40,11 @@ impl Grid {
     }
 
     pub(crate) const fn down(&self, v: i32) -> i32 {
-        v - v.rem_euclid(self.0)
+        v.saturating_sub(v.rem_euclid(self.0))
     }
 
     pub(crate) const fn up(&self, v: i32) -> i32 {
-        -self.down(-v)
+        self.down(v.saturating_neg()).saturating_neg()
     }
 
     /// Where something of `size` starts in the middle of `from..to`.

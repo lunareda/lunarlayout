@@ -75,11 +75,17 @@ impl Layers {
         }
         let gds = self.profile.and_then(|p| {
             let (n, _) = number(p, name)?;
+            // A cut can have the number of the metal below it, but its blocked areas are not that metal's.
+            let names = [format!("{name}.blockage"), format!("{name}_BLK")];
             let own = (0..256).find(|d| {
                 p.name_of((n, *d))
-                    .is_some_and(|name| name.ends_with(".blockage"))
+                    .is_some_and(|own| names.iter().any(|name| own.eq_ignore_ascii_case(name)))
             });
-            let free = || (200..256).find(|d| p.name_of((n, *d)).is_none());
+            let taken = |d: i32| {
+                let mut ids = self.blocked.values();
+                ids.any(|id| layout.layer(*id).is_some_and(|l| l.gds == Some((n, d))))
+            };
+            let free = || (200..256).find(|d| p.name_of((n, *d)).is_none() && !taken(*d));
             Some((n, own.or_else(free)?))
         });
         let id = self.add(layout, &format!("{name}.blockage"), gds);

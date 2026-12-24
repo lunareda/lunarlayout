@@ -155,7 +155,7 @@ pub fn run(
             let gds = write_gds(&layout, &WriteOptions::default())?;
             with_pdk(
                 host,
-                LayoutSource::unsaved(&name, gds),
+                LayoutSource::unsaved(&name, gds, &layout),
                 Arc::unwrap_or_clone(layout),
                 choice,
             )?
@@ -230,7 +230,7 @@ pub fn run(
                 cell: &circuit,
             };
             let mut report = check(host, &source, &pdk, &cell, schematic, &options)?;
-            report.find_places(&layout, &pdk.name, &schematic);
+            report.find_places(&layout, &pdk.name, &schematic, host);
             Report::Lvs(report)
         }
         Check::Extraction => {
@@ -339,6 +339,22 @@ mod tests {
             return Err("no shape".into());
         };
         assert!(points.contains(&(12_000.0, 1_000.0)), "{points:?}");
+
+        // Of a DEF block only the outlines of the cells are known: a deck finds nothing wrong with those.
+        let def = "VERSION 5.8 ;\nDESIGN d ;\nUNITS DISTANCE MICRONS 1000 ;\nEND DESIGN\n";
+        let layout = ferrolayout::parse_def(def, &ferrolayout::LefLibrary::default())?;
+        let mut block = Editor::new(layout, None)?;
+        let square = serde_json::json!({ "layer": "68/20", "rect": [0, 0, 1, 1] });
+        block.execute("layout.shape.add", &square)?;
+        let subject = Subject::Open {
+            name: "d.def".to_owned(),
+            layout: block.layout().clone(),
+            pdk: Some("sky130A"),
+        };
+        let Err(why) = run(&tools, subject, None, &settings) else {
+            return Err("a DEF block was checked".into());
+        };
+        assert!(why.to_string().contains("from the outside"), "{why}");
         Ok(())
     }
 }

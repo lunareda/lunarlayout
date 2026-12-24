@@ -12,6 +12,30 @@ use ferrolayout_engine::Editor;
 
 use crate::io::AppError;
 
+/// The endings of files that can be saved, longest first.
+const ENDINGS: [&str; 5] = [".gds.gz", ".gdsii", ".gds2", ".gds", ".gz"];
+
+/// `name` without the ending of its format; other dots, as in `chip_v1.2.gds`, stay.
+pub fn plain_name(name: &str) -> &str {
+    let lower = name.to_ascii_lowercase();
+    let others = [".mag", ".tlef", ".lef", ".def"];
+    let mut endings = ENDINGS.iter().chain(&others);
+    let ending = endings.find(|e| lower.ends_with(**e) && lower.len() > e.len());
+    ending.map_or(name, |e| name.get(..name.len() - e.len()).unwrap_or(name))
+}
+
+/// `path` as a file that can be saved, with `.gds` behind a name that says nothing of its format.
+pub fn as_gds(path: PathBuf) -> PathBuf {
+    let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+        return path;
+    };
+    let lower = name.to_ascii_lowercase();
+    if ENDINGS.iter().any(|e| lower.ends_with(e)) {
+        return path;
+    }
+    path.with_file_name(format!("{name}.gds"))
+}
+
 /// Save the layout as `.gds`, or packed when the name ends in `.gz`.
 pub fn save_gds(editor: &Editor, path: &Path) -> Result<(), AppError> {
     let ext = path

@@ -3,7 +3,26 @@
 ## Active focus
 The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-plan.md),
 [ADR 0001](./adr/0001-layout-editor.md). All slices are done, and so are the ten features of its second part, tagged
-`v0.4.0`. FerroSchem is pinned to `v0.4.2`.
+`v0.4.0`. The newest tag is `v0.4.3`.
+
+## `v0.4.3`: fixes from the review of `v0.4.2` (2026-12-24)
+[review-0.4.2-fixes.md](./review-0.4.2-fixes.md) has every claim, how it was checked, and what was not valid.
+- **No lost or wrong work:** what is typed in a field goes to the cell it was typed for, and before the button that was
+  pressed. Recovery copies are kept for each window with a lock file. What a GDSII file cannot hold is refused when editing, not when saving.
+  Cells that hold themselves no longer hang `ungroup`. Save As asks before it replaces a file.
+- **Checks:** blocks from LEF and DEF are refused in DRC, LVS and extraction, also after an edit (`Layout::outlines_only`). Global
+  supplies are found through included files and all levels. LVS results are marked as old after a change of the netlist.
+- **LEF and DEF:** `VIA ITERATE`, extensions, pins and rules in any order, blocked cuts on their own layers. The chosen PDK folder is
+  used, and warnings are shown in the app.
+- **Devices:** resistors by their short names, arrays keep their rows and columns, devices in groups are found by name, `Q` devices and
+  `$SUB=`, `$[model]` in netlists, a source tied to its drain is a short with any number of gates, rings on the grid.
+- **Speed:** 16,000 shorted devices take 0.6 s in place of 7 s, live DRC of 12,100 vias 0.11 s in place of 0.28 s.
+- **API:** `LayoutSource::unsaved` takes the layout, `LvsReport::find_places` the host, and `load_layout_with` a `PdkChoice`.
+- *Checked:* all tests of both repositories; `pdk-rules.sh`, `library-cells.sh`, `live-drc.sh`, `roundtrip.sh` and `edit-files.sh` on
+  the three PDKs. On screen in the FerroLayout app and in FerroSchem's
+  desktop app (built with these changes): typing, Undo, an unsaved layout brought back after a crash, and a DEF block refused by
+  DRC. In FerroSchem's web app: devices in arrays, typing, Undo, the ruler and polygons.
+- *Not checked:* Linux and Windows, among it the links for paths with special letters (`tools/native.rs`).
 
 ## `v0.4.2`: LEF and DEF, and large blocks (2026-12-24)
 For the digital design work in FerroSchem (its `plan/digital-plan.md`, target 6).

@@ -192,10 +192,14 @@ pub struct LayoutViewState {
     pending_cell: Option<String>,
     /// Whether a list or a menu was open in the last frame.
     popup_open: bool,
+    /// The same for a field that has the keyboard.
+    typing: bool,
     /// The place last shown, outlined, in database units.
     highlight: Option<[f64; 4]>,
     /// What the host found by name, in micrometres.
     found: Vec<Vec<[f64; 2]>>,
+    /// They were drawn, so they are of the layout shown.
+    found_drawn: bool,
     /// The middle and scale other cells of this layout were left at.
     places: HashMap<String, ((f64, f64), f64)>,
     /// Width and height of the view in the last frame.
@@ -244,6 +248,7 @@ impl LayoutViewState {
     pub fn show_marker(&mut self, cell: &str, place: [f64; 4], marker: Option<usize>) {
         self.active_marker = marker;
         self.show_markers = true;
+        self.found.clear();
         self.zoom_to_um(place);
         self.pending_cell = Some(cell.to_owned());
     }
@@ -276,6 +281,7 @@ impl LayoutViewState {
         };
         self.active_marker = Some(next);
         self.show_markers = true;
+        self.found.clear();
         if let Some(place) = markers.get(next).and_then(|m| marker_bbox_um(m, dbu_um)) {
             self.zoom_to_um(place);
         }
@@ -355,7 +361,10 @@ impl LayoutViewState {
         let pending = (self.pending_um.take(), self.pending_cell.take());
         // The host drops these with the results they are from.
         let differences = std::mem::take(&mut self.differences);
-        let found = std::mem::take(&mut self.found);
+        let mut found = std::mem::take(&mut self.found);
+        if self.found_drawn {
+            found.clear();
+        }
         self.reset();
         (self.pending_um, self.pending_cell) = pending;
         self.differences = differences;

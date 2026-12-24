@@ -8,7 +8,9 @@ use serde::Serialize;
 
 use crate::LayoutError;
 use crate::hier::{Hierarchy, array_bbox, shape_bbox};
-use crate::model::{ArraySpec, BBox, CellRef, LayerId, Layout, Shape, ShapeKind, Step, Transform};
+use crate::model::{
+    ArraySpec, BBox, Cell, CellRef, LayerId, Layout, Shape, ShapeKind, Step, Transform,
+};
 use crate::path::path_outline;
 use crate::query::SpatialIndex;
 
@@ -216,7 +218,9 @@ impl Walker<'_> {
     /// Outline what a limit left out, biggest first, so a block never just disappears.
     fn outline_missed(&mut self) {
         let room = self.max_items / OUTLINE_SHARE;
-        let missed = std::mem::take(&mut self.missed);
+        let mut missed = std::mem::take(&mut self.missed);
+        let area = |b: &BBox| b.width() * b.height();
+        missed.sort_by(|a, b| area(b).total_cmp(&area(a)));
         let queued = std::iter::from_fn(|| self.queue.pop()).filter_map(|p| p.bbox);
         let boxes: Vec<BBox> = missed.into_iter().chain(queued).take(room).collect();
         self.out
@@ -240,7 +244,10 @@ impl Walker<'_> {
         };
         let hier = self.hier;
         if let Some(places) = hier.places(self.layout, index) {
-            for item in self.largest(places, &cell.shapes, at) {
+            if self.out.items.len() >= self.max_items {
+                return false;
+            }
+            for item in self.largest(places, cell, at) {
                 if !self.go_on() {
                     return false;
                 }
@@ -274,7 +281,8 @@ impl Walker<'_> {
 
     /// The visible items of a big cell, in their order. When there are too many the largest are taken, so
     /// that a chip seen from afar shows its long wires and big blocks instead of whatever comes first.
-    fn largest(&mut self, places: &SpatialIndex, shapes: &[Shape], at: &Transform) -> Vec<usize> {
+    fn largest(&mut self, places: &SpatialIndex, cell: &Cell, at: &Transform) -> Vec<usize> {
+        let (shapes, refs) = (&cell.shapes, &cell.refs);
         let everywhere = BBox {
             x0: f64::NEG_INFINITY,
             y0: f64::NEG_INFINITY,
@@ -294,7 +302,13 @@ impl Walker<'_> {
         let room = self.max_items.saturating_sub(self.out.items.len());
         if found.len() > room {
             found.select_nth_unstable_by(room, |a, b| b.0.total_cmp(&a.0));
-            found.truncate(room);
+            // Of what is left out, the cells get an outline.
+            for (_, item) in found.drain(room..) {
+                let r = item.checked_sub(shapes.len()).and_then(|i| refs.get(i));
+                let first = r.and_then(|r| Some((self.hier.ref_bbox(self.layout, r)?, r)));
+                self.missed
+                    .extend(first.map(|(first, r)| array_bbox(&first, r).transformed(at)));
+            }
             self.out.truncated = true;
         }
         let mut items: Vec<usize> = found.into_iter().map(|(_, item)| item).collect();

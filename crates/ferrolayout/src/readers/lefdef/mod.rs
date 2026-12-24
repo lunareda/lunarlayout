@@ -86,6 +86,11 @@ impl<'a> Words<'a> {
             self.at += 1;
         }
         let start = self.at;
+        // Also in front of a comment, as in `0.1 ;# um`.
+        if bytes.get(start) == Some(&b';') {
+            self.at += 1;
+            return self.text.get(start..self.at);
+        }
         if bytes.get(start) == Some(&b'"') {
             let rest = self.text.get(start + 1..)?;
             let end = rest.find('"').unwrap_or(rest.len());
@@ -97,9 +102,13 @@ impl<'a> Words<'a> {
         while bytes.get(self.at).is_some_and(|b| !b.is_ascii_whitespace()) {
             self.at += 1;
         }
-        // Some programs write `0.1;`.
-        if self.at - start > 1 && bytes.get(self.at - 1) == Some(&b';') {
-            self.at -= 1;
+        // Some programs write `0.1;`, and `0.1;#`.
+        let word = self.text.get(start..self.at)?;
+        let end = word
+            .find(";#")
+            .or_else(|| word.strip_suffix(';').map(str::len));
+        if let Some(end) = end.filter(|end| *end > 0) {
+            self.at = start + end;
         }
         self.text.get(start..self.at)
     }

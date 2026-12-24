@@ -8,7 +8,7 @@
 use ferrolayout::tech::builtin::same_family;
 use ferrolayout::{Layout, TechMap, mag::MAX_MAG_BYTES, parse_mag};
 
-use crate::files::{LayoutFormat, LayoutSource, load_layout};
+use crate::files::{LayoutFormat, LayoutSource, load_layout, load_layout_with};
 use crate::pdk::{Pdk, find_pdk, installed_pdks};
 use crate::{ToolHost, VerifyError};
 
@@ -95,7 +95,7 @@ pub fn open_layout(
             pdk,
         });
     }
-    let layout = load_layout(host, &source, None)?;
+    let layout = load_layout_with(host, &source, choice)?;
     with_pdk(host, source, layout, choice)
 }
 

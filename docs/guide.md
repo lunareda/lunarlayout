@@ -93,11 +93,18 @@ design.
 Click an LVS difference to see the device or net it is about in the drawing; `<` and `>` step through them. In FerroSchem
 the same difference can be shown on the schematic.
 
+After a change to the netlist, the result of an LVS run is marked as old.
+
+A block from a LEF or DEF file cannot be checked: its cells are only outlines. Check the GDSII file of the block.
+
 Run the full DRC and LVS before you send a layout anywhere.
 
 ## Files
 - Layouts are saved as GDSII (`.gds`, `.gds.gz`). What FerroLayout does not know in a file is kept.
 - Magic layouts (`.mag`) are only read: their layers have no GDSII numbers.
+- A DEF file (`.def`) takes its cells from the LEF files beside it and from the installed PDKs. What was not found is listed
+  under `warnings` at the bottom of the window. Saved as GDSII, its cells are still only outlines, not to be manufactured.
+- Unsaved work is kept while you draw. After a crash FerroLayout offers it when it is started again.
 - Save asks first when another program changed the file since you opened it.
 - Closing the window and quitting ask about unsaved work. On a Mac, the Dock's Quit, logging out and shutting
   down do not ask; the work is offered again at the next start, as after a crash.

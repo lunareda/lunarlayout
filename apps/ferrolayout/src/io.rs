@@ -11,7 +11,9 @@ use ferrolayout::{
     parse_lyrdb, render_png, render_svg,
 };
 use ferrolayout_engine::Editor;
-use ferrolayout_verify::{CellLibraries, LayoutSource, NativeToolHost, load_layout};
+use ferrolayout_verify::{
+    CellLibraries, LayoutSource, NativeToolHost, PdkChoice, SystemLookup, load_layout_with,
+};
 use serde::Serialize;
 use thiserror::Error;
 
@@ -58,11 +60,23 @@ pub fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>, AppError> {
     })
 }
 
-/// Load a layout from disk, with the cells it uses from other files.
-pub fn load_layout_file(path: &Path) -> Result<Layout, AppError> {
-    let host = NativeToolHost::default();
+/// Load a layout from disk, with the cells it uses from other files. `pdk_root` is the folder of the PDKs,
+/// or empty for the usual one.
+pub fn load_layout_file(path: &Path, pdk_root: &str) -> Result<Layout, AppError> {
+    let mut host = NativeToolHost::default();
+    let is_block = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("def"));
+    if is_block {
+        // Its cells are in the PDK, and an app that was not started from a terminal has no `$PDK_ROOT`.
+        host = NativeToolHost::new(Arc::new(SystemLookup::with_login_shell()));
+    }
     let source = LayoutSource::find(&host, &path.to_string_lossy())?;
-    Ok(load_layout(&host, &source, None)?)
+    let choice = PdkChoice {
+        root: Some(pdk_root.trim()).filter(|r| !r.is_empty()),
+        ..PdkChoice::default()
+    };
+    Ok(load_layout_with(&host, &source, choice)?)
 }
 
 /// Load KLayout layer properties from a `.lyp` file.
@@ -95,7 +109,7 @@ pub fn exec_file(
     pdk: Option<&str>,
 ) -> Result<serde_json::Value, AppError> {
     let mut editor = match (input, pdk) {
-        (Some(path), _) => Editor::new(load_layout_file(path)?, None)?,
+        (Some(path), _) => Editor::new(load_layout_file(path, "")?, None)?,
         (None, Some(_)) => Editor::blank("LIB", "top", pdk)?,
         (None, None) => Editor::new(Layout::new("LIB", 0.001)?, None)?,
     };
@@ -128,7 +142,7 @@ pub struct InspectSummary {
 
 /// Inspect a layout file and return a JSON-serializable summary.
 pub fn inspect_file(path: &Path, cell_override: Option<&str>) -> Result<InspectSummary, AppError> {
-    let editor = Editor::new(load_layout_file(path)?, cell_override)?;
+    let editor = Editor::new(load_layout_file(path, "")?, cell_override)?;
     let (layout, hierarchy) = (editor.layout(), editor.hierarchy());
     let idx = layout.cell_position(editor.cell());
     let dbu = layout.dbu_um;
@@ -156,7 +170,7 @@ pub fn render_file(
     width: u32,
     height: u32,
 ) -> Result<(), AppError> {
-    let editor = Editor::new(load_layout_file(input)?, cell_override)?;
+    let editor = Editor::new(load_layout_file(input, "")?, cell_override)?;
     let layout = editor.layout();
     let styles = match lyp_path {
         Some(p) => load_lyp_file(p)?,

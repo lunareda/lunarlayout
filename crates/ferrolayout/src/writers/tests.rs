@@ -2,9 +2,10 @@
 //! Streams are built record by record, in the order the writer uses, so a file that loses nothing
 //! comes back byte for byte.
 
-use crate::gdsii::rec;
+use crate::gdsii::{rec, split_records};
 use crate::{
-    BBox, Hierarchy, Layer, LayoutError, Point, ShapeKind, WriteOptions, gzip, parse_gds, write_gds,
+    BBox, Hierarchy, Layer, LayoutError, Point, ShapeKind, WriteOptions, check_change, gzip,
+    parse_gds, write_gds,
 };
 
 fn record(kind: u8, data_type: u8, data: &[u8]) -> Vec<u8> {
@@ -239,6 +240,48 @@ fn what_the_format_cannot_hold_is_an_error_not_a_gap() -> Result<(), LayoutError
     }
     let result = write_gds(&layout, &WriteOptions::default());
     assert!(matches!(result, Err(LayoutError::Invalid(m)) if m.contains("metal1")));
+
+    // An edit that this file has no letters for is refused, and what was there before is not.
+    let before = parse_gds(&library(b"V\xf6lt"))?;
+    let mut after = before.clone();
+    let leaf = |l: &mut crate::Layout, text: &str| {
+        let label = ShapeKind::Text {
+            at: Point { x: 0, y: 0 },
+            text: text.to_owned(),
+        };
+        if let Some(cell) = l.cell_mut(0) {
+            cell.add_shape(crate::LayerId(0), label, None);
+        }
+    };
+    leaf(&mut after, "\u{b5}m");
+    check_change(&before, &after)?;
+    leaf(&mut after, "\u{3a9}");
+    assert!(check_change(&before, &after).is_err());
+    let known = after.clone();
+    leaf(&mut after, "A");
+    check_change(&known, &after)
+}
+
+/// Other programs take a `BOX` to be a rectangle, so a changed one is written as an outline.
+#[test]
+fn a_box_with_a_corner_moved_is_no_longer_a_box() -> Result<(), LayoutError> {
+    let mut layout = parse_gds(&library(b"A"))?;
+    let boxes = |l: &crate::Layout| -> Result<usize, LayoutError> {
+        let file = write_gds(l, &WriteOptions::default())?;
+        Ok(split_records(&file)
+            .filter(|r| r.get(2) == Some(&rec::BOX))
+            .count())
+    };
+    assert_eq!(boxes(&layout)?, 1);
+    let corners = [(0, 0), (20, 0), (10, 10), (0, 30)];
+    let id = layout.cells.first().and_then(|c| {
+        let from_box = |s: &&crate::Shape| s.extras.as_ref().is_some_and(|e| e.from_box);
+        c.shapes.iter().find(from_box).map(|s| s.id)
+    });
+    if let Some(shape) = id.and_then(|id| layout.cell_mut(0)?.shape_mut(id)) {
+        shape.kind = ShapeKind::Polygon(corners.map(|(x, y)| Point { x, y }).to_vec());
+    }
+    assert_eq!(boxes(&layout)?, 0);
     Ok(())
 }
 

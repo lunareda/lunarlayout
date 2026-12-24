@@ -5,10 +5,11 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ferrolayout::{
-    ArraySpec, Cell, CellFiles, Layout, Transform, WriteOptions, find_cells, write_gds,
+    ArraySpec, Cell, CellFiles, Layout, ShapeKind, Transform, WriteOptions, find_cells, write_gds,
 };
 use ferrolayout_verify::{
-    CellLibraries, FileStamp, ToolHost, ToolOutput, ToolRequest, VerifyError,
+    CellLibraries, FileStamp, LayoutSource, PdkChoice, ToolHost, ToolOutput, ToolRequest,
+    VerifyError, load_layout_with,
 };
 
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
@@ -162,5 +163,40 @@ fn a_host_without_files_uses_what_is_handed_over() -> Result {
     );
     cells.give_cell("hd", "inv", gds(&["inv"])?, Vec::new())?;
     assert_eq!(cells.cell(Some("sky130A"), "hd", "inv")?.cell, "inv");
+    Ok(())
+}
+
+#[test]
+fn a_def_block_takes_its_cells_from_the_chosen_pdk_folder() -> Result {
+    let mut disk = Disk::default();
+    let block = "VERSION 5.8 ;\nDESIGN chip ;\nUNITS DISTANCE MICRONS 1000 ;\nDIEAREA ( 0 0 ) ( 9000 9000 ) ;\n\
+        COMPONENTS 1 ;\n- u1 inv + PLACED ( 0 0 ) N ;\nEND COMPONENTS\nEND DESIGN\n";
+    disk.files
+        .insert("/work/chip.def".to_owned(), block.as_bytes().to_vec());
+    // The same cell, of another width in each folder.
+    for (root, width) in [("/pdks", 1), ("/mine", 2)] {
+        let base = format!("{root}/sky130A");
+        disk.files
+            .insert(format!("{base}/libs.tech/rules"), Vec::new());
+        let lef =
+            format!("VERSION 5.8 ;\nMACRO inv\n  SIZE {width} BY 3 ;\nEND inv\nEND LIBRARY\n");
+        disk.files
+            .insert(format!("{base}/libs.ref/hd/lef/hd.lef"), lef.into_bytes());
+    }
+    let source = LayoutSource::find(&disk, "/work/chip.def")?;
+    for (root, width) in [(None, 1000), (Some("/mine"), 2000)] {
+        let choice = PdkChoice {
+            root,
+            ..PdkChoice::default()
+        };
+        let layout = load_layout_with(&disk, &source, choice)?;
+        let cell = layout.cell("inv").ok_or("the cell is missing")?;
+        let right = cell.shapes.iter().filter_map(|s| match &s.kind {
+            ShapeKind::Rect(a, b) => Some(a.x.max(b.x)),
+            ShapeKind::Polygon(points) => points.iter().map(|p| p.x).max(),
+            _ => None,
+        });
+        assert_eq!(right.max(), Some(width), "{root:?}");
+    }
     Ok(())
 }

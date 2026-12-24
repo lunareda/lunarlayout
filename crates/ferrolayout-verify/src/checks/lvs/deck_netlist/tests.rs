@@ -34,6 +34,13 @@ fn netlist_is_put_in_words_klayout_reads_and_names_lead_back() {
     assert_eq!(renamed.cell_name("PDK__INV_1"), "top");
     assert_eq!(renamed.net_name("PDK__INV_1", "IN"), "In");
 
+    // A wire that is gone is gone in front of a `/` too.
+    let n = DeckNetlist::new(
+        ".subckt top a y\nX1 a mid / inv\nVs mid y 0\n.ends\n.subckt inv i o\nM1 o i 0 0 n\n.ends",
+        "top",
+    );
+    assert!(n.text.contains("X1 a y / inv\n"), "{}", n.text);
+
     // Two pins cannot become one, and a cell nobody defined is not compared.
     let n = DeckNetlist::new(".subckt top a b\nV1 a b 0\nX1 a ghost\n.ends", "top");
     assert_eq!(n.problems.len(), 1);
@@ -43,12 +50,14 @@ fn netlist_is_put_in_words_klayout_reads_and_names_lead_back() {
 #[test]
 fn devices_of_sky130_are_written_as_its_deck_measures_them() {
     let spice = ".subckt top a b\nXC1 a b sky130_fd_pr__cap_mim_m3_1 W=7 L=5 m=2\n\
+                 C2 a b SKY130_FD_PR__CAP_MIM_M3_1 W=7000n L=5e-6\n\
                  XQ1 b b a sky130_fd_pr__pnp_05v5_W0p68L0p68 m=8\n\
                  XM1 a b b b sky130_fd_pr__special_nfet_01v8 L=0.15 W=1\n.ends\n";
     let n = DeckNetlist::new(spice, "top");
     assert_eq!(
         n.text,
         ".subckt top a b\nC1 a b sky130_fd_pr__model__cap_mim W=7 L=5 m=2 A=35 P=24\n\
+         C2 a b sky130_fd_pr__model__cap_mim W=7000n L=5e-6 A=35 P=24\n\
          XQ1 b b a sky130_fd_pr__pnp_05v5_W0p68L0p68 m=8 NE=8\n\
          XM1 a b b b sky130_fd_pr__nfet_01v8 L=0.15 W=1\n.ends\n"
     );

@@ -83,10 +83,10 @@ impl Hierarchy {
         if !same_cells {
             // What holds what has changed, and with it the order, the loops and the children.
             *self = Self::new(after);
-            self.forget_places(before, after);
+            self.look_at_each(before, after);
             return;
         }
-        self.forget_places(before, after);
+        self.look_at_each(before, after);
         let mut stale: Vec<bool> = before
             .cells
             .iter()
@@ -94,25 +94,40 @@ impl Hierarchy {
             .map(|(b, a)| !Arc::ptr_eq(b, a))
             .collect();
         // Children come first in the order, so one pass reaches every cell above a changed one.
+        let mut resized = vec![false; stale.len()];
         for cell in self.order.clone() {
-            let below = self
-                .children(cell)
-                .iter()
-                .any(|c| stale.get(c.cell) == Some(&true));
+            let has = |marks: &[bool]| {
+                let mut children = self.children(cell).iter();
+                children.any(|c| marks.get(c.cell) == Some(&true))
+            };
+            let (below, moved) = (has(&stale), has(&resized));
+            // The index of a cell above has the old sizes of what is in it.
+            if moved
+                && let Some(place) = self.places.get_mut(cell)
+                && place.get().is_some_and(Option::is_some)
+            {
+                *place = OnceLock::new();
+            }
             if let Some(s) = stale.get_mut(cell) {
                 *s |= below;
                 if *s {
+                    let old = self.bbox(cell);
                     self.measure(after, cell);
+                    if let Some(r) = resized.get_mut(cell) {
+                        *r = old != self.bbox(cell);
+                    }
                 }
             }
         }
     }
 
-    fn forget_places(&mut self, before: &Layout, after: &Layout) {
-        let same =
-            |i: usize, cell: &Arc<_>| before.cells.get(i).is_some_and(|b| Arc::ptr_eq(b, cell));
-        for (i, (place, cell)) in self.places.iter_mut().zip(&after.cells).enumerate() {
-            if !same(i, cell) {
+    /// Do without an index of the cells that are being edited: it would be made again for every edit.
+    fn look_at_each(&mut self, before: &Layout, after: &Layout) {
+        for (place, cell) in self.places.iter_mut().zip(&after.cells) {
+            // By its name, as a cell that is added or deleted moves the others.
+            let old = before.cell_position(&cell.name);
+            let old = old.and_then(|i| before.cells.get(i));
+            if old.is_some_and(|old| !Arc::ptr_eq(old, cell)) {
                 *place = OnceLock::from(None);
             }
         }

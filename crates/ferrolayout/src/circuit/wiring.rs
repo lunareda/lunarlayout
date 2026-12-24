@@ -38,7 +38,18 @@ struct Ends {
     sides: [Vec<usize>; 2],
     nets: [usize; 2],
     body: Option<usize>,
+    /// The part of the drawing that is on both sides, as where a wire joins source and drain.
+    both: Option<usize>,
     done: bool,
+}
+
+impl Ends {
+    /// The net of the side that `part` is on.
+    fn net_of(&self, part: usize) -> Option<usize> {
+        let sides = self.sides.iter().zip(self.nets);
+        let mut on = sides.filter(|(side, _)| side.contains(&part));
+        on.next().map(|(_, net)| net)
+    }
 }
 
 /// Say of each part of the drawing on which nets of the schematic its devices and labels put it, and by which
@@ -114,11 +125,23 @@ pub(super) fn claims(
         let mut two = nets(Role::Channel).chain(nets(Role::End));
         if let (Some(a), Some(b)) = (two.next(), two.next()) {
             let body = nets(Role::Body).next();
-            ends.extend(split(&across).into_iter().map(|sides| Ends {
+            // Of how many pieces of active area or poly a part of the drawing is, at this device.
+            let mut spread: HashMap<usize, HashSet<(usize, usize)>> = HashMap::new();
+            for &member in drawn_as {
+                let parts = drawn.pins.get(member).into_iter().flatten();
+                let pieces = drawn.pin_pieces.get(member).into_iter().flatten();
+                for (part, piece) in parts.zip(pieces) {
+                    spread.entry(*part).or_default().extend(piece);
+                }
+            }
+            let spread = |part: usize| spread.get(&part).map_or(0, HashSet::len);
+            let split = split(&across, spread).into_iter();
+            ends.extend(split.map(|(sides, both)| Ends {
                 members: drawn_as.clone(),
                 sides,
                 nets: [a, b],
                 body,
+                both,
                 done: false,
             }));
         }
@@ -132,25 +155,42 @@ pub(super) fn claims(
     }
     settle(&mut ends, &mut out);
     for e in &ends {
+        if let Some(both) = e.both {
+            out.entry(both).or_default().extend(e.nets);
+        }
+        let other = |net: usize| {
+            if net == e.nets[0] {
+                e.nets[1]
+            } else {
+                e.nets[0]
+            }
+        };
         for &member in &e.members {
             let roles = drawn.circuit.parts.get(member).map(|p| &p.pins);
             let parts = drawn.pins.get(member).into_iter().flatten();
+            let two = roles.into_iter().flatten().zip(parts).enumerate();
+            let two = two.filter(|(_, ((r, _), _))| matches!(r, Role::Channel | Role::End));
+            let two: Vec<(usize, usize)> = two.map(|(i, (_, part))| (i, *part)).collect();
             let mut before = Vec::new();
-            for (i, ((role, _), part)) in roles.into_iter().flatten().zip(parts).enumerate() {
-                if !matches!(role, Role::Channel | Role::End) {
-                    continue;
-                }
-                let [first, second] = &e.sides;
-                // With both ends on one part of the drawing, each still is on a net of its own.
-                let net = if before.contains(part) || second.contains(part) {
-                    e.nets[1]
-                } else if first.contains(part) {
-                    e.nets[0]
+            for (i, part) in &two {
+                let net = if e.both == Some(*part) {
+                    // What is across the gate tells which it is here.
+                    let across = two.iter().find_map(|(_, p)| e.net_of(*p));
+                    across.map(other)
                 } else {
+                    e.net_of(*part)
+                };
+                let Some(net) = net else {
                     continue;
                 };
+                // With both ends on one part of the drawing, each still is on a net of its own.
+                let net = if before.contains(part) {
+                    other(net)
+                } else {
+                    net
+                };
                 before.push(*part);
-                say(*part, net, Pin::Device(member, i));
+                say(*part, net, Pin::Device(member, *i));
             }
         }
     }
@@ -160,8 +200,12 @@ pub(super) fn claims(
 }
 
 /// The sides of a device in two groups, so that every gate has one of each beside it. Several of these when
-/// the gates are not side by side.
-fn split(across: &[Vec<usize>]) -> Vec<[Vec<usize>; 2]> {
+/// the gates are not side by side. Where a wire joins the two sides there may be no such groups; then one part is
+/// told to be on both, the one of the most pieces by `spread`.
+fn split(
+    across: &[Vec<usize>],
+    spread: impl Fn(usize) -> usize,
+) -> Vec<([Vec<usize>; 2], Option<usize>)> {
     let mut beside: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for sides in across {
         for &a in sides {
@@ -169,13 +213,48 @@ fn split(across: &[Vec<usize>]) -> Vec<[Vec<usize>; 2]> {
             beside.entry(a).or_default().extend(others);
         }
     }
-    let mut seen: HashSet<usize> = HashSet::new();
-    let mut out = Vec::new();
     // In the order they are drawn in, so that the first side is the same in every run.
-    for &start in across.iter().flatten() {
-        if !seen.insert(start) {
+    let order: Vec<usize> = across.iter().flatten().copied().collect();
+    let mut out = Vec::new();
+    for (sides, fits) in groups(&order, &beside, None) {
+        if fits {
+            out.push((sides, None));
             continue;
         }
+        let of = |part: &&usize| sides.iter().any(|side| side.contains(part));
+        let own: Vec<usize> = order.iter().filter(of).copied().collect();
+        let mut wide = own.clone();
+        wide.sort_by_key(|part| std::cmp::Reverse(spread(*part)));
+        wide.dedup();
+        let without = wide.iter().find_map(|&part| {
+            let rest = groups(&own, &beside, Some(part));
+            rest.iter().all(|(_, fits)| *fits).then_some((part, rest))
+        });
+        match without {
+            Some((part, rest)) => {
+                out.extend(rest.into_iter().map(|(sides, _)| (sides, Some(part))));
+            }
+            None => out.push((sides, None)),
+        }
+    }
+    out
+}
+
+/// The parts that hang together, in two sides each, and whether all that are beside each other are on different
+/// ones. The part `without` is left out.
+fn groups(
+    order: &[usize],
+    beside: &BTreeMap<usize, Vec<usize>>,
+    without: Option<usize>,
+) -> Vec<([Vec<usize>; 2], bool)> {
+    let mut side_of: HashMap<usize, bool> = HashMap::new();
+    let mut out = Vec::new();
+    for &start in order {
+        if side_of.contains_key(&start) || without == Some(start) {
+            continue;
+        }
+        side_of.insert(start, false);
+        let mut fits = true;
         let mut sides = [Vec::new(), Vec::new()];
         let mut open = VecDeque::from([(start, false)]);
         while let Some((at, second)) = open.pop_front() {
@@ -183,12 +262,19 @@ fn split(across: &[Vec<usize>]) -> Vec<[Vec<usize>; 2]> {
                 side.push(at);
             }
             for &next in beside.get(&at).into_iter().flatten() {
-                if seen.insert(next) {
-                    open.push_back((next, !second));
+                if without == Some(next) {
+                    continue;
+                }
+                match side_of.get(&next) {
+                    Some(on) => fits &= *on != second,
+                    None => {
+                        side_of.insert(next, !second);
+                        open.push_back((next, !second));
+                    }
                 }
             }
         }
-        out.push(sides);
+        out.push((sides, fits));
     }
     out
 }
@@ -302,10 +388,11 @@ pub(super) fn lines(schematic: &Circuit, drawn: &Drawn, claims: &Claims) -> Vec<
             .map(|all| biggest(all, most))
             .collect();
         let count: usize = pieces.iter().map(Vec::len).sum();
-        work += count * count;
-        if work > MAX_WORK {
-            break;
+        // A net that is too big says nothing about those after it.
+        if work + count * count > MAX_WORK {
+            continue;
         }
+        work += count * count;
         let names = schematic.nets.get(net).map(|n| &n.names);
         let name = names.and_then(|n| n.first()).cloned().unwrap_or_default();
         out.extend(shortest(&pieces).into_iter().map(|(from, to)| Line {

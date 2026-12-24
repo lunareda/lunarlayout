@@ -35,6 +35,17 @@ pub(super) struct Wire {
     width_for: Option<String>,
 }
 
+/// A shape that was drawn and handed over. When the layout does not take it, it goes back in hand.
+#[derive(Debug, Clone)]
+pub(super) struct Sent {
+    /// The state of the layout before.
+    edits: u64,
+    tool: EditTool,
+    layer: Option<String>,
+    draft: Vec<(f64, f64)>,
+    legs: Vec<Leg>,
+}
+
 /// The [`EditTool::Via`] tool's settings.
 #[derive(Debug, Clone)]
 pub struct ViaChoice {
@@ -74,6 +85,29 @@ fn next_layer(pdk: &Profile, layer: &str, up: bool) -> Option<Gds> {
 }
 
 impl EditState {
+    /// Keep a copy of what is drawn, before it is handed over.
+    pub(super) fn keep_drawn(&self, editor: &Editor) -> Sent {
+        Sent {
+            edits: editor.edits(),
+            tool: self.tool,
+            layer: self.layer.clone(),
+            draft: self.draft.clone(),
+            legs: self.wire.legs.clone(),
+        }
+    }
+
+    /// Take back in hand what the layout did not take. The host says why it did not.
+    pub(super) fn take_back(&mut self, editor: &Editor) {
+        let Some(sent) = self.sent.take() else {
+            return;
+        };
+        let refused = sent.edits == editor.edits();
+        if refused && self.draft.is_empty() && self.tool == sent.tool && self.layer == sent.layer {
+            self.draft = sent.draft;
+            self.wire.legs = sent.legs;
+        }
+    }
+
     /// Take the least width of the layer when another one is chosen.
     pub(super) fn follow_width(&mut self, editor: &Editor) {
         if self.layer == self.wire.width_for {

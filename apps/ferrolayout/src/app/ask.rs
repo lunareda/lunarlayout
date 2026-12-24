@@ -27,6 +27,8 @@ pub(super) enum Ask {
     Unsaved(Next),
     /// The file changed on disk since it was read. Saving goes on to `Next`, if there is one.
     Overwrite(Option<Next>),
+    /// There is a file of the name that saving gave this one. Saving goes on to `Next`.
+    Replace(PathBuf, Option<Next>),
 }
 
 impl FerroLayoutApp {
@@ -46,6 +48,15 @@ impl FerroLayoutApp {
             Ask::Overwrite(_) => (
                 format!("{name} was changed by another program"),
                 "Saving replaces those changes with this layout.",
+                "Replace",
+                Some("Save As..."),
+            ),
+            Ask::Replace(path, _) => (
+                format!(
+                    "{} is there already",
+                    path.file_name().unwrap_or_default().to_string_lossy()
+                ),
+                "Saving replaces it with this layout.",
                 "Replace",
                 Some("Save As..."),
             ),
@@ -72,7 +83,10 @@ impl FerroLayoutApp {
             Ask::Unsaved(next) if yes => self.save(ctx, false, false, Some(next)),
             Ask::Unsaved(next) if no => self.go_on(ctx, next),
             Ask::Overwrite(next) if yes => self.save(ctx, false, true, next),
-            Ask::Overwrite(next) if no => self.save(ctx, true, false, next),
+            Ask::Replace(path, next) if yes => self.save_to(ctx, &path, next),
+            Ask::Overwrite(next) | Ask::Replace(_, next) if no => {
+                self.save(ctx, true, false, next);
+            }
             _ => {}
         }
     }

@@ -430,6 +430,10 @@ pub struct Layout {
     pub cells: Vec<Arc<Cell>>,
     /// Problems that did not stop the reader, such as references to missing cells.
     pub warnings: Vec<String>,
+    /// Some cells came from a LEF or DEF file, which shows them from the outside: pins and blocked areas,
+    /// not what is inside. A check would find nothing wrong with them.
+    #[serde(skip)]
+    pub outlines_only: bool,
     #[serde(skip)]
     pub(crate) layer_index: HashMap<Layer, LayerId>,
     #[serde(skip)]

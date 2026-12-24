@@ -15,6 +15,7 @@ use super::pieces::{Joined, Piece, Sheet, pieces};
 use super::{Circuit, Role};
 use crate::geom::Pt;
 use crate::model::{BBox, LayerId, Point};
+use crate::query::SpatialIndex;
 use crate::region::{Combine, Outline, combined_rings};
 use crate::tech::LayerRole;
 
@@ -59,6 +60,44 @@ struct Node {
     of: PieceOf,
 }
 
+/// The shapes as they were drawn, to be looked up by place.
+#[derive(Default)]
+struct Places<'a> {
+    layers: HashMap<LayerId, (&'a [Outline], SpatialIndex)>,
+}
+
+impl<'a> Places<'a> {
+    fn add(&mut self, source: &'a Source, layer: LayerId) {
+        self.layers.entry(layer).or_insert_with(|| {
+            let all = source
+                .flat
+                .shapes
+                .get(&layer)
+                .map_or(&[][..], Vec::as_slice);
+            let boxes = all.iter().enumerate();
+            let boxes = boxes.filter_map(|(i, o)| Some((bbox_of(o)?, i)));
+            (all, SpatialIndex::build(boxes.collect()))
+        });
+    }
+
+    /// Those near the boxes, in the order they are drawn in.
+    fn near(
+        &self,
+        layer: LayerId,
+        boxes: impl Iterator<Item = BBox>,
+    ) -> impl Iterator<Item = &'a Outline> {
+        let mut found = Vec::new();
+        let layer = self.layers.get(&layer);
+        if let Some((_, index)) = layer {
+            boxes.for_each(|b| index.query_bbox(&b, &mut found));
+        }
+        found.sort_unstable();
+        found.dedup();
+        let all = layer.map_or(&[][..], |(all, _)| *all);
+        found.into_iter().filter_map(move |i| all.get(i))
+    }
+}
+
 /// The shapes of one layer, and the number of the first one.
 struct Layer {
     id: LayerId,
@@ -94,8 +133,9 @@ pub(super) fn find(
         names.and_then(|n| n.first()).cloned().unwrap_or_default()
     };
     let mut out = Vec::new();
+    let mut places = Places::default();
     for (part, nets) in parts.iter().take(MAX_PARTS) {
-        for (a, b, place) in meetings(drawn, *part, nets) {
+        for (a, b, place) in meetings(drawn, &mut places, *part, nets) {
             if let (Some((a, _)), Some((b, _))) = (nets.get(a), nets.get(b)) {
                 let nets = [name(*a), name(*b)];
                 out.push(Short { nets, place });
@@ -106,10 +146,15 @@ pub(super) fn find(
 }
 
 /// Which of `nets` meet in `part`, and where: one meeting fewer than there are nets.
-fn meetings(drawn: &Drawn, part: usize, nets: &[OnNet]) -> Vec<(usize, usize, BBox)> {
+fn meetings<'a>(
+    drawn: &'a Drawn,
+    places: &mut Places<'a>,
+    part: usize,
+    nets: &[OnNet],
+) -> Vec<(usize, usize, BBox)> {
     let mut groups = Joined((0..nets.len()).collect());
     let mut out = Vec::new();
-    for (a, b, place) in touching(drawn, part, nets).unwrap_or_default() {
+    for (a, b, place) in touching(drawn, places, part, nets).unwrap_or_default() {
         if groups.root(a) != groups.root(b) {
             groups.join(a, b);
             out.push((a, b, place));
@@ -136,9 +181,14 @@ fn around(drawn: &Drawn, pin: Pin) -> Option<BBox> {
 }
 
 /// The places where shapes of two of `nets` touch, those nearest to pins first.
-fn touching(drawn: &Drawn, part: usize, nets: &[OnNet]) -> Option<Vec<(usize, usize, BBox)>> {
+fn touching<'a>(
+    drawn: &'a Drawn,
+    places: &mut Places<'a>,
+    part: usize,
+    nets: &[OnNet],
+) -> Option<Vec<(usize, usize, BBox)>> {
     let source = drawn.source.as_deref()?;
-    let (nodes, layers) = shapes_of(drawn, source, part)?;
+    let (nodes, layers) = shapes_of(drawn, source, places, part)?;
     let beside = neighbours(source, &nodes, &layers);
     // From all pins at once, one shape further each time.
     let mut owner: Vec<Option<(usize, u32)>> = vec![None; nodes.len()];
@@ -247,7 +297,12 @@ fn shared(a: &BBox, b: &BBox) -> BBox {
 }
 
 /// The shapes `part` was merged from. `None` when there are too many.
-fn shapes_of(drawn: &Drawn, source: &Source, part: usize) -> Option<(Vec<Node>, Vec<Layer>)> {
+fn shapes_of<'a>(
+    drawn: &Drawn,
+    source: &'a Source,
+    places: &mut Places<'a>,
+    part: usize,
+) -> Option<(Vec<Node>, Vec<Layer>)> {
     let mut merged: BTreeMap<LayerId, Vec<(PieceOf, Piece)>> = BTreeMap::new();
     for (net, (all, of)) in drawn.nets.iter().zip(&drawn.islands).enumerate() {
         for (i, (piece, _)) in all
@@ -260,20 +315,26 @@ fn shapes_of(drawn: &Drawn, source: &Source, part: usize) -> Option<(Vec<Node>, 
             list.push(((net, i), piece.clone()));
         }
     }
+    // What takes something out of a conductor: gates and implants out of active area, marks out of resistors.
+    let gates = source.flat.shapes.keys().copied();
+    let gates = gates.filter(|l| source.tech.role(*l) == LayerRole::Poly);
+    let marks = source.known.resistors.iter().map(|(_, mark)| *mark);
+    let marks = marks.chain([source.known.p_implant]);
+    for layer in gates.chain(marks.filter_map(|gds| source.id(gds))) {
+        places.add(source, layer);
+    }
     let mut nodes: Vec<Node> = Vec::new();
     let mut layers = Vec::new();
     for (id, of) in merged {
         let (numbers, all): (Vec<_>, Vec<_>) = of.into_iter().unzip();
         let sheet = Sheet::new(all);
         let first = nodes.len();
-        for outline in source.flat.shapes.get(&id).into_iter().flatten() {
+        places.add(source, id);
+        for outline in places.near(id, sheet.pieces.iter().map(|p| p.bbox)) {
             let Some(bbox) = bbox_of(outline) else {
                 continue;
             };
-            if !sheet.any_near(&bbox) {
-                continue;
-            }
-            for piece in as_conductor(source, id, outline, &bbox) {
+            for piece in as_conductor(source, places, id, outline, &bbox) {
                 if let Some(of) = sheet.at(piece.inside()).and_then(|i| numbers.get(i)) {
                     nodes.push(Node { piece, of: *of });
                 }
@@ -297,10 +358,15 @@ fn bbox_of(outline: &Outline) -> Option<BBox> {
 }
 
 /// One shape without what is no conductor in it: active area under gates, and the bodies of resistors.
-fn as_conductor(source: &Source, id: LayerId, outline: &Outline, bbox: &BBox) -> Vec<Piece> {
+fn as_conductor(
+    source: &Source,
+    places: &Places<'_>,
+    id: LayerId,
+    outline: &Outline,
+    bbox: &BBox,
+) -> Vec<Piece> {
     let near = |layer: LayerId| -> Vec<Outline> {
-        let all = source.flat.shapes.get(&layer).into_iter().flatten();
-        let near = all.filter(|o| bbox_of(o).is_some_and(|b| b.touches(bbox)));
+        let near = places.near(layer, std::iter::once(*bbox));
         near.cloned().collect()
     };
     let own = std::slice::from_ref(outline);
@@ -365,8 +431,9 @@ fn neighbours(source: &Source, nodes: &[Node], layers: &[Layer]) -> Vec<Vec<usiz
             }
             for id in source.tech.joins(layer.id) {
                 for on in layers.iter().filter(|l| l.id == *id) {
-                    for j in on.sheet.all_at(piece.probes()[0]) {
-                        join(i, on.sheet.first + j);
+                    // As when the nets were found: a cut may lie over the gap between two shapes.
+                    for j in on.sheet.conductors_under(piece) {
+                        join(i, j);
                     }
                 }
             }

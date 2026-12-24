@@ -193,13 +193,14 @@ pub(super) fn shift(work: &mut Work, params: &Value) -> Result<Value, EditError>
 /// Add placements that came from somewhere else. A name that is taken in the cell stays with the one that has it:
 /// two placements called `M1` would count as one device twice as big.
 pub(super) fn add_placements(cell: &mut Cell, new: Vec<CellRef>) -> Vec<ItemId> {
-    let taken: HashSet<String> = cell
+    let mut taken: HashSet<String> = cell
         .refs
         .iter()
         .filter_map(CellRef::instance_name)
         .collect();
     let add = |mut r: CellRef| {
-        if r.instance_name().is_some_and(|name| taken.contains(&name)) {
+        // Those that come together, such as the copies of an array, may have the same.
+        if r.instance_name().is_some_and(|name| !taken.insert(name)) {
             r.set_instance_name(None);
         }
         cell.add_ref(r)

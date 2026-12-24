@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 use super::devices::define;
 use super::route::{Units, profile};
 use super::select::{item_box, selected, targets};
-use crate::draw::Gds;
 use crate::draw::ring::{Ring, RingKind, draw};
+use crate::draw::{Gds, Grid};
 use crate::params::{Params, invalid};
 use crate::{EditError, Work};
 
@@ -74,6 +74,10 @@ pub(super) fn add(work: &mut Work, params: &Value) -> Result<Value, EditError> {
         (around.x1 / units.per_nm).ceil() as i32,
         (around.y1 / units.per_nm).ceil() as i32,
     ];
+    // The ring is on the grid of the PDK, also around something that is not.
+    let grid = Grid::of(pdk);
+    let [x0, y0] = [x0, y0].map(|v| grid.down(v));
+    let [x1, y1] = [x1, y1].map(|v| grid.up(v));
     #[allow(clippy::cast_possible_truncation)] // the cast saturates
     let gap = p.number("gap")?.map(|um| (um * 1e3).round() as i32);
     let rows = p.number("rows")?.unwrap_or(1.0);

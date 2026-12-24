@@ -181,7 +181,9 @@ fn stack_boxes(
         let pitch = size + units.exact(rule.space_for(stack.cols, stack.rows))?;
         let count = |n: u32| i32::try_from(n).unwrap_or(1);
         let (cols, rows) = (count(stack.cols), count(stack.rows));
-        let (w, h) = ((cols - 1) * pitch + size, (rows - 1) * pitch + size);
+        let long = |n: i32| (n - 1).checked_mul(pitch)?.checked_add(size);
+        let far = || invalid("these vias are too many for the unit of this layout");
+        let (w, h) = (long(cols).ok_or_else(far)?, long(rows).ok_or_else(far)?);
         let (x0, y0) = (-units.down(w / 2), -units.down(h / 2));
         let cuts = |x0: i32, y0: i32, w: i32, h: i32| Reach {
             x0,

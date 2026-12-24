@@ -6,7 +6,7 @@ use std::sync::Arc;
 use ferrolayout::{Layout, MAX_GDS_BYTES, load_mag, parse_gds, parse_mag};
 
 use super::lefdef;
-use crate::{Pdk, ToolHost, ToolRequest, VerifyError};
+use crate::{Pdk, PdkChoice, ToolHost, ToolRequest, VerifyError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LayoutFormat {
@@ -45,12 +45,16 @@ impl LayoutSource {
 
     /// A layout that differs from its file or has none; `gds` is what it holds now.
     #[must_use]
-    pub fn unsaved(name: &str, gds: Vec<u8>) -> Self {
+    pub fn unsaved(name: &str, gds: Vec<u8>, layout: &Layout) -> Self {
         Self {
             path: name.to_owned(),
             dir: String::new(),
             stem: name.to_owned(),
-            format: LayoutFormat::Gds,
+            format: if layout.outlines_only {
+                LayoutFormat::Def
+            } else {
+                LayoutFormat::Gds
+            },
             unsaved: Some(Arc::new(gds)),
         }
     }
@@ -89,6 +93,7 @@ impl LayoutSource {
         }
         Ok(())
     }
+
     /// # Errors
     /// When the file does not exist or is neither GDSII nor `.mag`.
     pub fn find(host: &dyn ToolHost, path: &str) -> Result<Self, VerifyError> {
@@ -141,7 +146,12 @@ pub fn load_layout(
         return Ok(parse_gds(&host.read_file(&source.path, MAX_GDS_BYTES)?)?);
     }
     if matches!(source.format, LayoutFormat::Lef | LayoutFormat::Def) {
-        return lefdef::load(host, source, pdk);
+        let choice = PdkChoice {
+            name: pdk.map(|p| p.name.as_str()),
+            root: pdk.map(|p| p.root.as_str()),
+            ..PdkChoice::default()
+        };
+        return lefdef::load(host, source, choice);
     }
     let read = |path: &str| {
         host.read_file(path, ferrolayout::mag::MAX_MAG_BYTES)
@@ -183,6 +193,22 @@ pub fn load_layout(
             .find_map(|dir| read(&host.resolve(&format!("{dir}/{cell}.mag"))?).ok())
     };
     Ok(load_mag(&source.stem, lambda, &mut fetch)?)
+}
+
+/// As [`load_layout`], before the PDK is known. For a DEF file, `choice` says where to look for its cells
+/// first.
+///
+/// # Errors
+/// When the file is missing or broken.
+pub fn load_layout_with(
+    host: &dyn ToolHost,
+    source: &LayoutSource,
+    choice: PdkChoice<'_>,
+) -> Result<Layout, VerifyError> {
+    if matches!(source.format, LayoutFormat::Lef | LayoutFormat::Def) {
+        return lefdef::load(host, source, choice);
+    }
+    load_layout(host, source, None)
 }
 
 /// A folder named in a `use` line: absolute, relative to the design, or starting at the PDK.

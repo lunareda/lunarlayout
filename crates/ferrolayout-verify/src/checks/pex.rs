@@ -8,9 +8,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use ferrolayout::circuit::spice;
+
 use crate::files::LayoutSource;
 use crate::host::ToolHost;
-use crate::lvs::{Extracted, cards, extracted};
+use crate::lvs::{Extracted, cards, extracted, nets_and_cell};
 use crate::{Pdk, VerifyError, magic};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -112,7 +114,7 @@ fn report(found: Extracted, cell: &str, resistance: bool) -> PexReport {
         }
         // Wires are `R0 a b 12.5` and `C0 a b 1.2f`; a drawn resistor or capacitor is a device with a model.
         let value = (words.len() == 4)
-            .then(|| words.get(3).and_then(|v| spice_number(v)))
+            .then(|| words.get(3).and_then(|v| spice::number(v)))
             .flatten();
         match (first.chars().next().map(|c| c.to_ascii_lowercase()), value) {
             (Some('c'), Some(farad)) => {
@@ -134,31 +136,6 @@ fn report(found: Extracted, cell: &str, resistance: bool) -> PexReport {
     }
     r.complete = r.problems.is_empty();
     r
-}
-
-/// `1.2f` as 1.2e-15.
-fn spice_number(text: &str) -> Option<f64> {
-    let t = text.to_ascii_lowercase();
-    let digits = t
-        .find(|c: char| c.is_ascii_alphabetic() && c != 'e')
-        .unwrap_or(t.len());
-    let (number, unit) = t.split_at_checked(digits)?;
-    let scale = match unit {
-        "" => 1.0,
-        u if u.starts_with("meg") => 1e6,
-        u => match u.chars().next()? {
-            'f' => 1e-15,
-            'p' => 1e-12,
-            'n' => 1e-9,
-            'u' => 1e-6,
-            'm' => 1e-3,
-            'k' => 1e3,
-            'g' => 1e9,
-            _ => return None,
-        },
-    };
-    let v = number.parse::<f64>().ok()? * scale;
-    v.is_finite().then_some(v)
 }
 
 /// Is `cell` a subcircuit of this deck?
@@ -327,8 +304,10 @@ fn inner_net_of_a_source(deck: &str, cell: &str) -> Option<String> {
     }
     let instances: Vec<String> = top
         .iter()
-        .filter(|c| c.starts_with('x'))
-        .filter(|c| c.split_whitespace().any(|w| w == cell))
+        .filter(|c| {
+            let words: Vec<&str> = c.split_whitespace().collect();
+            nets_and_cell(&words).1 == Some(cell)
+        })
         .filter_map(|c| c.split_whitespace().next().map(|name| format!("{name}.")))
         .collect();
     top.iter()

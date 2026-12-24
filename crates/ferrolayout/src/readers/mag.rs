@@ -296,7 +296,10 @@ fn convert(
             "cell `{name}` has coordinates outside 32-bit range"
         ))
     };
-    let mul = |v: i32| i32::try_from(i64::from(v) * k).map_err(|_| too_big());
+    let mul = |v: i32| {
+        let v = i64::from(v).checked_mul(k);
+        v.and_then(|v| i32::try_from(v).ok()).ok_or_else(too_big)
+    };
     let point = |p: Point| -> Result<Point, LayoutError> {
         Ok(Point {
             x: mul(p.x)?,

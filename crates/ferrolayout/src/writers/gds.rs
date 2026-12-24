@@ -119,6 +119,51 @@ pub fn write_gds(layout: &Layout, options: &WriteOptions) -> Result<Vec<u8>, Lay
     Ok(w.out)
 }
 
+/// Whether [`write_gds`] can hold what is new in `after`, so that an edit is refused at once and not
+/// when it is saved. What was in `before` counts as known: a file read from another format may have more
+/// than GDSII takes, and stays editable.
+///
+/// # Errors
+/// [`LayoutError::Invalid`] for the first thing that could not be saved.
+pub fn check_change(before: &Layout, after: &Layout) -> Result<(), LayoutError> {
+    let latin1 = after.source.as_ref().is_some_and(|s| s.latin1);
+    for layer in after.layers.iter().skip(before.layers.len()) {
+        if layer.gds.is_some_and(|gds| numbers(gds).is_none()) {
+            return Err(cannot(format!(
+                "layer `{}` has too big a number",
+                layer.name
+            )));
+        }
+    }
+    for cell in &after.cells {
+        let old = before.cell_position(&cell.name);
+        let old = old.and_then(|i| before.cells.get(i));
+        if old.is_some_and(|old| std::sync::Arc::ptr_eq(old, cell)) {
+            continue;
+        }
+        if old.is_none() {
+            encode(&cell.name, latin1)?;
+        }
+        for shape in &cell.shapes {
+            if let ShapeKind::Text { text, .. } = &shape.kind
+                && let Err(e) = encode(text, latin1)
+                && old.and_then(|c| c.shape(shape.id)) != Some(shape)
+            {
+                return Err(e);
+            }
+        }
+        for r in &cell.refs {
+            let name = r.name.as_deref().unwrap_or_default();
+            if let Err(e) = array_corners(r).and_then(|_| encode(name, latin1))
+                && old.and_then(|c| c.cell_ref(r.id)) != Some(r)
+            {
+                return Err(e);
+            }
+        }
+    }
+    Ok(())
+}
+
 struct Writer<'a> {
     out: Vec<u8>,
     layout: &'a Layout,
@@ -127,6 +172,69 @@ struct Writer<'a> {
 
 fn cannot(message: impl std::fmt::Display) -> LayoutError {
     LayoutError::Invalid(format!("cannot save as GDSII: {message}"))
+}
+
+fn numbers((layer, datatype): (i32, i32)) -> Option<(u16, u16)> {
+    Some((u16::try_from(layer).ok()?, u16::try_from(datatype).ok()?))
+}
+
+/// Text in the file's own encoding, padded to an even length.
+fn encode(text: &str, latin1: bool) -> Result<Vec<u8>, LayoutError> {
+    let start = || -> String { text.chars().take(40).collect() };
+    let mut data = if latin1 {
+        text.chars()
+            .map(|c| u8::try_from(u32::from(c)).ok())
+            .collect::<Option<Vec<u8>>>()
+            .ok_or_else(|| {
+                cannot(format!(
+                    "`{}` has letters this file has no code for",
+                    start()
+                ))
+            })?
+    } else {
+        text.as_bytes().to_vec()
+    };
+    if data.contains(&0) || data.len() > MAX_DATA {
+        return Err(cannot(format!(
+            "the text `{}` is too long or holds a zero byte",
+            start()
+        )));
+    }
+    if data.len() % 2 == 1 {
+        data.push(0);
+    }
+    Ok(data)
+}
+
+/// The columns and rows of a placement, and the points that say where its copies are.
+fn array_corners(r: &CellRef) -> Result<(Option<[u16; 2]>, Vec<Point>), LayoutError> {
+    let wrong = |what: &str| cannot(format!("the placement of `{}` {what}", r.cell));
+    let far = || wrong("reaches too far out");
+    let (x, y) = (r.transform.c, r.transform.f);
+    let mut points = vec![whole(x, y).ok_or_else(far)?];
+    if r.array.count() == 1 && r.array == crate::model::ArraySpec::single() {
+        return Ok((None, points));
+    }
+    let size = |n: u32| u16::try_from(n).ok().filter(|n| *n > 0);
+    let (Some(cols), Some(rows)) = (size(r.array.cols), size(r.array.rows)) else {
+        return Err(wrong("has too many columns or rows, or none"));
+    };
+    // The corners lie one step past the last copy.
+    for (n, (dx, dy)) in [(cols, r.array.col_step), (rows, r.array.row_step)] {
+        let n = f64::from(n);
+        points.push(whole(x + dx * n, y + dy * n).ok_or_else(far)?);
+    }
+    Ok((Some([cols, rows]), points))
+}
+
+/// Whether the outline is a box, as readers take every `BOX` element to be.
+fn is_box(points: &[Point]) -> bool {
+    let &[a, b, c, d] = points else {
+        return false;
+    };
+    let upright = a.x == b.x && b.y == c.y && c.x == d.x && d.y == a.y;
+    let level = a.y == b.y && b.x == c.x && c.y == d.y && d.x == a.x;
+    upright || level
 }
 
 impl Writer<'_> {
@@ -158,25 +266,8 @@ impl Writer<'_> {
         self.record(kind, REAL, &data)
     }
 
-    /// Text in the file's own encoding, padded to an even length.
     fn text(&mut self, kind: u8, text: &str) -> Result<(), LayoutError> {
-        let mut data = if self.latin1 {
-            text.chars()
-                .map(|c| u8::try_from(u32::from(c)).ok())
-                .collect::<Option<Vec<u8>>>()
-                .ok_or_else(|| cannot(format!("`{text}` has letters this file has no code for")))?
-        } else {
-            text.as_bytes().to_vec()
-        };
-        if data.contains(&0) || data.len() > MAX_DATA {
-            let start: String = text.chars().take(40).collect();
-            return Err(cannot(format!(
-                "the text `{start}` is too long or holds a zero byte"
-            )));
-        }
-        if data.len() % 2 == 1 {
-            data.push(0);
-        }
+        let data = encode(text, self.latin1)?;
         self.record(kind, ASCII, &data)
     }
 
@@ -228,9 +319,8 @@ impl Writer<'_> {
         let (element, type_record) = match &shape.kind {
             ShapeKind::Text { .. } => (rec::TEXT, rec::TEXTTYPE),
             ShapeKind::Path { .. } => (rec::PATH, rec::DATATYPE),
-            // A `BOX` always has four corners.
             ShapeKind::Rect(..) if from_box => (rec::BOX, rec::BOXTYPE),
-            ShapeKind::Polygon(p) if from_box && p.len() == 4 => (rec::BOX, rec::BOXTYPE),
+            ShapeKind::Polygon(p) if from_box && is_box(p) => (rec::BOX, rec::BOXTYPE),
             ShapeKind::Rect(..) | ShapeKind::Polygon(_) => (rec::BOUNDARY, rec::DATATYPE),
         };
         self.record(element, NONE, &[])?;
@@ -283,15 +373,20 @@ impl Writer<'_> {
             .ok_or_else(|| cannot("a shape is on a layer the layout does not have"))?;
         layer
             .gds
-            .and_then(|(l, d)| Some((u16::try_from(l).ok()?, u16::try_from(d).ok()?)))
+            .and_then(numbers)
             .ok_or_else(|| cannot(format!("layer `{}` has no GDSII number", layer.name)))
     }
 
     fn cell_ref(&mut self, r: &CellRef) -> Result<(), LayoutError> {
         let wrong = |what: &str| cannot(format!("the placement of `{}` {what}", r.cell));
         let extras = r.extras.as_deref();
-        let is_array = r.array.count() != 1 || r.array != crate::model::ArraySpec::single();
-        self.record(if is_array { rec::AREF } else { rec::SREF }, NONE, &[])?;
+        let (array, points) = array_corners(r)?;
+        let element = if array.is_some() {
+            rec::AREF
+        } else {
+            rec::SREF
+        };
+        self.record(element, NONE, &[])?;
         self.extras(extras, is_flag);
         self.text(rec::SNAME, &r.cell)?;
 
@@ -316,20 +411,8 @@ impl Writer<'_> {
             }
         }
 
-        let far = || wrong("is too far out");
-        let (x, y) = (r.transform.c, r.transform.f);
-        let mut points = vec![whole(x, y).ok_or_else(far)?];
-        if is_array {
-            let size = |n: u32| u16::try_from(n).ok().filter(|n| *n > 0);
-            let (Some(cols), Some(rows)) = (size(r.array.cols), size(r.array.rows)) else {
-                return Err(wrong("has too many columns or rows, or none"));
-            };
-            self.int16s(rec::COLROW, &[cols, rows])?;
-            // The corners lie one step past the last copy.
-            for (n, (dx, dy)) in [(cols, r.array.col_step), (rows, r.array.row_step)] {
-                let n = f64::from(n);
-                points.push(whole(x + dx * n, y + dy * n).ok_or_else(far)?);
-            }
+        if let Some(size) = array {
+            self.int16s(rec::COLROW, &size)?;
         }
         self.points(points.into_iter())?;
         self.extras(extras, |k| !is_flag(k) && k != rec::STRANS);

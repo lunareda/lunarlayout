@@ -55,7 +55,12 @@ fn differences_get_the_place_of_what_they_name() -> Result<(), Box<dyn std::erro
     push(netgen::DifferenceKind::Net, "s1");
     push(netgen::DifferenceKind::Net, "nowhere");
     report.differences = found.differences;
-    report.find_places(&layout, "sky130A", &schematic);
+    report.find_places(
+        &layout,
+        "sky130A",
+        &schematic,
+        &crate::NativeToolHost::default(),
+    );
     let places: Vec<_> = report.differences.iter().map(Difference::place).collect();
     // Which of two that are alike is a free choice; the net between them is not.
     let gate = places.first().copied().flatten().ok_or("no device")?;
@@ -81,6 +86,11 @@ fn global_nets_become_pins_of_the_cells_below_the_top() {
          .subckt inv 0 vdd a y\nX1 a 0 VDD y nand\n.ends\n\
          .subckt own a vdd\nR1 a vdd 1k\n.ends\n"
     );
+    // Behind the nets of a source stand numbers, and a resistor names its substrate as a property.
+    let sources = ".subckt top a\nX1 a c\n.ends\n.subckt c a\nV1 a b PULSE(0 1.8 0 1n)\n\
+                   V2 a b dc 0 ac 1\nR1 a b 10k $SUB=VDD $[rhigh] w=1u\n.ends\n.GLOBAL VDD\n";
+    let pins = globals::as_pins(sources, "top");
+    assert!(pins.starts_with(".subckt top a\nX1 vdd a c\n.ends\n.subckt c vdd a\nV1 a b"));
     // Nothing below the top uses one: not touched.
     let flat = "* a comment\n.subckt inv a y\nM1 y a 0 0 nfet\n.ends\n.GLOBAL VDD\n";
     assert_eq!(globals::as_pins(flat, "inv"), flat);
@@ -98,4 +108,11 @@ fn a_supply_that_only_the_testbench_joins_is_named() {
     let joined = format!("{ring}.GLOBAL VDD\n");
     assert!(globals::kept_apart(&joined, layout, "ring").is_empty());
     assert!(globals::kept_apart(&ring, layout, "inv").is_empty());
+    // Two rings in a design: the cells of a cell that is there twice count twice.
+    let one = ".subckt one a\nX1 a a inv\n.ends\n.subckt top a\nX1 a one\nX2 a one\n.ends\n";
+    let deep = format!("{one}{inv}");
+    assert_eq!(globals::kept_apart(&deep, layout, "top").len(), 1);
+    // The same name inside of two cells is no supply.
+    let inner = ".subckt ring a\nX0 a inv\n.ends\n.subckt inv a\nX0 a VDD y nand\n.ends\n";
+    assert!(globals::kept_apart(&ring, inner, "ring").is_empty());
 }

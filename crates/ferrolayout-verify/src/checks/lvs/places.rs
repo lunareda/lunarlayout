@@ -13,6 +13,7 @@ use ferrolayout::tech::builtin;
 use ferrolayout::{Hierarchy, Layout};
 
 use super::{LvsReport, SchematicNetlist};
+use crate::ToolHost;
 use crate::netgen::{Difference, DifferenceKind};
 
 /// Most shapes of a cell worked through.
@@ -47,6 +48,8 @@ fn names(name: &str, kind: DifferenceKind) -> Vec<String> {
         if is_net {
             // KLayout writes a net without a name as `$5`, and `\$5` in the netlist.
             out.extend([path(last), path(&format!("\\{last}"))]);
+            // The nets of a placed and routed block have a `/` in their own names.
+            out.push(name.to_owned());
         } else {
             out.extend(LETTERS.map(|l| path(&format!("{l}{last}"))));
         }
@@ -67,8 +70,15 @@ fn find<'a>(probe: &'a Probe, name: &str, kind: DifferenceKind) -> Vec<&'a Piece
 impl LvsReport {
     /// Fill in [`Difference::outlines`]. `layout` is what was compared, and `pdk` the name of the PDK it is drawn for.
     ///
-    /// This can take as long as the shapes of a big cell take, so do it where the tools run.
-    pub fn find_places(&mut self, layout: &Layout, pdk: &str, schematic: &SchematicNetlist<'_>) {
+    /// This can take as long as the shapes of a big cell take, so do it where the tools run. It ends early
+    /// when `host` is stopped.
+    pub fn find_places(
+        &mut self,
+        layout: &Layout,
+        pdk: &str,
+        schematic: &SchematicNetlist<'_>,
+        host: &dyn ToolHost,
+    ) {
         if self.differences.is_empty() {
             return;
         }
@@ -89,6 +99,9 @@ impl LvsReport {
         cells.sort_by_key(|(name, _)| *name != self.layout_cell);
         let mut left = MAX_ALL;
         for (cell, differences) in cells.into_iter().take(MAX_CELLS) {
+            if host.stopped() {
+                return;
+            }
             let subject = Subject {
                 layout,
                 hierarchy: &hierarchy,

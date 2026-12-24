@@ -27,6 +27,12 @@ pub(super) fn orientation(word: &str) -> Option<(bool, f64)> {
     })
 }
 
+/// Pass over what a program added for itself: it need not have the form of the rest.
+fn skip_extension(words: &mut Words<'_>) -> Result<(), LayoutError> {
+    while words.need("ENDEXT")? != "ENDEXT" {}
+    Ok(())
+}
+
 /// The cells that the DEF file `text` places, to look for the LEF files that describe them.
 ///
 /// # Errors
@@ -36,6 +42,10 @@ pub fn needed_macros(text: &str) -> Result<Vec<String>, LayoutError> {
     let (mut line, mut seen, mut out) = (Vec::new(), HashSet::new(), Vec::new());
     let mut inside = false;
     while let Some(word) = words.next() {
+        if word == "BEGINEXT" {
+            skip_extension(&mut words)?;
+            continue;
+        }
         if word == "END" {
             match words.next() {
                 Some("COMPONENTS" | "DESIGN") => break,
@@ -88,7 +98,7 @@ pub fn parse_def(text: &str, lef: &LefLibrary) -> Result<Layout, LayoutError> {
             continue;
         }
         if word == "BEGINEXT" {
-            while words.need("ENDEXT")? != "ENDEXT" {}
+            skip_extension(&mut words)?;
             continue;
         }
         words.statement(&mut line)?;
@@ -157,6 +167,15 @@ pub(super) struct Block<'l> {
     budget: usize,
 }
 
+/// A place where a pin can be reached: its metal, around its own origin, and where that is.
+#[derive(Default)]
+struct Port<'a> {
+    shapes: Vec<(&'a str, Vec<Point>)>,
+    vias: Vec<(&'a str, Point)>,
+    /// With the mirror and angle.
+    place: Option<(Point, (bool, f64))>,
+}
+
 fn of_net(net: &str) -> Option<Box<Extras>> {
     (!net.is_empty()).then(|| Box::new(Extras::with_property(NET_PROPERTY, net)))
 }
@@ -204,8 +223,10 @@ impl Block<'_> {
 
     pub(super) fn other_side(&self, via: &str, layer: &str) -> Option<String> {
         let own = self.vias.get(via).or_else(|| self.lef.vias.get(via))?;
-        let metal = |name: &str| self.lef.widths.contains_key(name) || self.lef.widths.is_empty();
-        own.other_side(layer, metal).map(str::to_owned)
+        let metal = |name: &str| self.lef.widths.contains_key(name);
+        let known: Option<&dyn Fn(&str) -> bool> = Some(&metal);
+        own.other_side(layer, known.filter(|_| !self.lef.widths.is_empty()))
+            .map(str::to_owned)
     }
 
     pub(super) fn place_via(
@@ -323,63 +344,79 @@ impl Block<'_> {
     fn read_pin(&mut self, words: &Words<'_>, line: &[&str]) -> Result<(), LayoutError> {
         let name = line.first().copied().unwrap_or("").replace('\\', "");
         let mut net = name.clone();
-        let mut shapes: Vec<(&str, Vec<Point>)> = Vec::new();
-        let mut vias: Vec<(&str, Point)> = Vec::new();
-        let mut named = false;
+        let mut ports = vec![Port::default()];
         for at in parts(line) {
-            match line.get(at).copied().unwrap_or("") {
+            let word = line.get(at).copied().unwrap_or("");
+            if word == "PORT" {
+                ports.push(Port::default());
+            }
+            let Some(port) = ports.last_mut() else {
+                break;
+            };
+            // Where the points are.
+            let from = line.iter().skip(at).position(|w| *w == "(");
+            let from = at + from.unwrap_or(0);
+            match word {
                 "NET" => net = line.get(at + 1).copied().unwrap_or("").replace('\\', ""),
-                "PORT" => shapes.clear(),
                 "LAYER" | "POLYGON" => {
-                    let from = line.iter().skip(at).position(|w| *w == "(");
                     let layer = line.get(at + 1).copied().unwrap_or("");
-                    let (corners, _) = points(words, line, at + from.unwrap_or(0))?;
-                    shapes.push((layer, corners));
+                    port.shapes.push((layer, points(words, line, from)?.0));
                 }
                 "VIA" => {
-                    let from = line.iter().skip(at).position(|w| *w == "(");
-                    let (place, _) = points(words, line, at + from.unwrap_or(0))?;
+                    let (place, _) = points(words, line, from)?;
                     if let (Some(via), Some(place)) = (line.get(at + 1), place.first()) {
-                        vias.push((via, *place));
+                        port.vias.push((via, *place));
                     }
                 }
                 "PLACED" | "FIXED" | "COVER" => {
                     let (to, end) = points(words, line, at + 1)?;
                     let turn = line.get(end).and_then(|w| orientation(w));
-                    let (Some(to), Some((mirror, angle))) = (to.first(), turn) else {
+                    let (Some(to), Some(turn)) = (to.first(), turn) else {
                         return Err(
                             words.error(format!("the place of pin `{name}` is not complete"))
                         );
                     };
-                    let t = Transform::gds(mirror, 1.0, angle, f64::from(to.x), f64::from(to.y));
-                    let put = |p: &Point| -> Result<Point, LayoutError> {
-                        let (x, y) = t.apply(f64::from(p.x), f64::from(p.y));
-                        Ok(Point {
-                            x: units(x, 1.0)?,
-                            y: units(y, 1.0)?,
-                        })
-                    };
-                    for (layer, corners) in shapes.drain(..) {
-                        let corners = corners.iter().map(put).collect::<Result<Vec<_>, _>>()?;
-                        if let ([a, b], false) = (corners.as_slice(), named) {
-                            let text = ShapeKind::Text {
-                                at: Point {
-                                    x: i32::midpoint(a.x, b.x),
-                                    y: i32::midpoint(a.y, b.y),
-                                },
-                                text: name.clone(),
-                            };
-                            self.draw(layer, Some(text), &net);
-                            named = true;
-                        }
-                        self.draw(layer, area(&corners), &net);
-                    }
-                    for (via, place) in vias.drain(..) {
-                        let place = put(&place)?;
-                        self.via(via, place, (mirror, angle), ArraySpec::single(), &net)?;
-                    }
+                    port.place = Some((*to, turn));
                 }
                 _ => {}
+            }
+        }
+        let mut named = false;
+        for port in ports {
+            let Some((to, (mirror, angle))) = port.place else {
+                continue;
+            };
+            let t = Transform::gds(mirror, 1.0, angle, f64::from(to.x), f64::from(to.y));
+            let put = |p: &Point| -> Result<Point, LayoutError> {
+                let (x, y) = t.apply(f64::from(p.x), f64::from(p.y));
+                Ok(Point {
+                    x: units(x, 1.0)?,
+                    y: units(y, 1.0)?,
+                })
+            };
+            for (layer, corners) in port.shapes {
+                let corners = corners.iter().map(put).collect::<Result<Vec<_>, _>>()?;
+                if let ([a, b], false) = (corners.as_slice(), named) {
+                    let text = ShapeKind::Text {
+                        at: Point {
+                            x: i32::midpoint(a.x, b.x),
+                            y: i32::midpoint(a.y, b.y),
+                        },
+                        text: name.clone(),
+                    };
+                    self.draw(layer, Some(text), &net);
+                    named = true;
+                }
+                self.draw(layer, area(&corners), &net);
+            }
+            for (via, place) in port.vias {
+                self.via(
+                    via,
+                    put(&place)?,
+                    (mirror, angle),
+                    ArraySpec::single(),
+                    &net,
+                )?;
             }
         }
         Ok(())
@@ -392,7 +429,9 @@ impl Block<'_> {
         special: bool,
     ) -> Result<(), LayoutError> {
         let name = line.first().copied().unwrap_or("").replace('\\', "");
-        let mut rule = None;
+        // It counts for all wires of the net, also those before it.
+        let rule = parts(line).find(|at| line.get(*at) == Some(&"NONDEFAULTRULE"));
+        let rule = rule.and_then(|at| line.get(at + 1).copied());
         let mut done = 0;
         for at in parts(line) {
             // A part that was read with the one before it, such as `+ SHAPE STRIPE`.
@@ -405,7 +444,6 @@ impl Block<'_> {
                 rule,
             };
             match line.get(at).copied().unwrap_or("") {
-                "NONDEFAULTRULE" => rule = line.get(at + 1).copied(),
                 kind @ ("ROUTED" | "FIXED" | "COVER" | "SHIELD" | "NOSHIELD") => {
                     // A shield names the net it guards.
                     let from = at + 1 + usize::from(kind == "SHIELD");
@@ -469,6 +507,7 @@ impl Block<'_> {
             )));
         }
         layout.add_cell(self.top);
+        layout.outlines_only = true;
         Ok(layout)
     }
 }

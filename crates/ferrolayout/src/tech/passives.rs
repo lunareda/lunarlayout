@@ -264,7 +264,8 @@ impl Resistor {
         let (um, part) = size.split_once('p')?;
         let two = part.len() == 2 && part.bytes().all(|b| b.is_ascii_digit());
         let um: i32 = um.parse().ok().filter(|_| two)?;
-        Some(um * 1_000 + part.parse::<i32>().ok()? * 10)
+        um.checked_mul(1_000)?
+            .checked_add(part.parse::<i32>().ok()? * 10)
     }
 }
 

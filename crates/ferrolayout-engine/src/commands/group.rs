@@ -146,6 +146,13 @@ pub(super) fn ungroup(work: &mut Work, params: &Value) -> Result<Value, EditErro
     if waiting.is_empty() {
         return Err(invalid("select a placed cell to take apart"));
     }
+    if deep {
+        // Files can have cells that hold themselves, and that would never end.
+        let names: BTreeSet<&str> = waiting.iter().map(|r| r.cell.as_str()).collect();
+        for name in names {
+            layout.cells_in(name)?;
+        }
+    }
     let apart: BTreeSet<ItemId> = waiting.iter().map(|r| r.id).collect();
     let count = apart.len();
     let mut made: BTreeSet<ItemId> = ids.difference(&apart).copied().collect();

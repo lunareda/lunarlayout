@@ -152,10 +152,10 @@ impl LayoutView<'_> {
         // An open list has the keys, also the one that has just closed it.
         let popup = ui.memory(egui::Memory::any_popup_open);
         let in_popup = std::mem::replace(&mut state.popup_open, popup) || popup;
-        if (response.hovered() || response.has_focus())
-            && !in_popup
-            && !ui.ctx().wants_keyboard_input()
-        {
+        // So has a field, also in the frame in which Enter or Esc ends the typing.
+        let typing = ui.ctx().wants_keyboard_input();
+        let in_field = std::mem::replace(&mut state.typing, typing) || typing;
+        if (response.hovered() || response.has_focus()) && !in_popup && !in_field {
             self.follow_keys(ui, rect, state);
         }
     }

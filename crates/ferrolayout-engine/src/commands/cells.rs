@@ -60,6 +60,9 @@ pub(super) fn delete(work: &mut Work, params: &Value) -> Result<Value, EditError
     let p = Params::new(params, &state.layout, 1);
     let name = p.require_text("name")?;
     existing(state, name)?;
+    if state.layout.cells.len() == 1 {
+        return Err(invalid("a layout has at least one cell"));
+    }
     let parents = state.layout.parents_of(name);
     if !parents.is_empty() && !p.flag("placements")? {
         let names: Vec<&str> = parents

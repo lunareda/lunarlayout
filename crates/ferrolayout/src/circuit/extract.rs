@@ -6,15 +6,18 @@
 //! cuts join pieces of different layers. An [`Extraction`] does this layer by layer, so that a program
 //! without threads can go on drawing in between.
 
+mod parts;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::flat::{Flat, Wanted, flatten};
+use super::flat::{Flat, Placed, Wanted, flatten};
+use super::pair::name_key;
 use super::pieces::{Joined, Piece, Sheet, pieces};
 use super::spice::{cell_key, is_bipolar};
-use super::{Circuit, Kind, Net, Part, Role, Subject};
+use super::{Circuit, Net, Part, Subject};
 use crate::LayoutError;
-use crate::geom::{Pt, polygon_area};
-use crate::model::{BBox, LayerId, Transform};
+use crate::geom::Pt;
+use crate::model::{BBox, LayerId};
 use crate::region::{Combine, Outline, combined_rings};
 use crate::tech::builtin::{self, Profile};
 use crate::tech::devices::{self, DeviceLayers};
@@ -83,13 +86,33 @@ pub struct Drawn {
     pub(super) labels: Vec<Label>,
     /// What all this was found in. Big, so it is dropped when nothing needs it any more.
     pub(super) source: Option<Box<Source>>,
-    /// The name of each copy of a named placement in the cell, and the cell placed.
-    pub(super) placed: Vec<(String, String)>,
+    /// Each copy of a named placement.
+    pub(super) placed: Vec<Placed>,
     pub(super) pdk: Option<&'static Profile>,
     /// The outline of each device by [`Part::members`]: gates, resistors, plates and cells.
     pub parts: Vec<Piece>,
     /// How high each layer lies: 0 for active area and poly, 1 and up for the metals.
     pub(super) height: HashMap<LayerId, u8>,
+}
+
+impl Drawn {
+    /// Of the placements a device is in, take the one that `schematic` has a device for, else that in the cell
+    /// itself. The names inside of a cell that was made elsewhere say nothing.
+    pub(super) fn keep_names(&mut self, schematic: &Circuit) {
+        let known = schematic.parts.iter().flat_map(|p| &p.names);
+        let known: HashSet<String> = known.map(|n| name_key(n)).collect();
+        let own = self.placed.iter().filter(|p| !p.inner);
+        let own: HashSet<&str> = own.map(|p| p.name.as_str()).collect();
+        for part in &mut self.circuit.parts {
+            let mut names = part.names.iter();
+            let name = names
+                .find(|n| known.contains(&name_key(n)))
+                .or_else(|| part.names.iter().find(|n| own.contains(n.as_str())));
+            part.names = name.cloned().into_iter().collect();
+        }
+        self.placed
+            .retain(|p| !p.inner || known.contains(&name_key(&p.name)));
+    }
 }
 
 /// Work under way on a cell.
@@ -156,14 +179,15 @@ impl Extraction {
             .copied()
             .filter(|&l| tech.role(l).conducts())
             .collect();
-        let devices: HashSet<LayerId> = layers
+        let devices = layers
             .iter()
             .copied()
-            .filter(|&l| matches!(tech.role(l), LayerRole::Diffusion | LayerRole::Poly))
-            .collect();
+            .filter(|&l| matches!(tech.role(l), LayerRole::Diffusion | LayerRole::Poly));
         let extra = [known.n_well, known.deep_well, known.p_implant];
         let plates = known.plates.iter().flat_map(|p| [p.plate, p.cut]);
         let marks = known.resistors.iter().map(|(_, mark)| *mark);
+        let made_of = known.plates.iter().map(|p| p.plate).chain(marks.clone());
+        let devices: HashSet<LayerId> = devices.chain(made_of.filter_map(|g| id(&g))).collect();
         layers.extend(
             extra
                 .into_iter()
@@ -189,7 +213,7 @@ impl Extraction {
                 let mut labels = labels_of(cell);
                 if is_bipolar(&cell.name) {
                     for (pin, ..) in &mut labels {
-                        *pin = bipolar_pin(pin);
+                        *pin = parts::bipolar_pin(pin);
                     }
                 }
                 labels
@@ -250,6 +274,12 @@ impl Extraction {
 
     fn shapes(&self, gds: Gds) -> &[Outline] {
         let shapes = self.id(gds).and_then(|id| self.flat.shapes.get(&id));
+        shapes.map_or(&[][..], Vec::as_slice)
+    }
+
+    /// As [`Self::shapes`], without those in cells that are parts of the circuit.
+    fn open_shapes(&self, gds: Gds) -> &[Outline] {
+        let shapes = self.id(gds).and_then(|id| self.flat.open.get(&id));
         shapes.map_or(&[][..], Vec::as_slice)
     }
 
@@ -424,7 +454,7 @@ impl Extraction {
                     let sheets = self.sheets.get(&layer).into_iter();
                     let of_active = active.iter().filter(|(l, _, _)| *l == layer).map(|a| &a.2);
                     for sheet in sheets.chain(of_active) {
-                        if let Some(at) = sheet.conductor_at(&places) {
+                        for at in sheet.conductors_under(piece) {
                             joined.join(me, at);
                         }
                     }
@@ -445,184 +475,6 @@ impl Extraction {
                     joined.join(plate, top);
                 }
             }
-        }
-    }
-
-    /// The conductor a label is about.
-    fn labelled(&self, layer: LayerId, at: Pt, substrate: usize) -> Option<usize> {
-        let is = |list: &[Gds]| list.iter().any(|g| self.id(*g) == Some(layer));
-        if is(self.known.substrate_labels) {
-            return Some(substrate);
-        }
-        if is(self.known.n_well_labels) {
-            return self.sheet(self.known.n_well)?.conductor_at(&[at]);
-        }
-        let tech = self.tech.get(layer);
-        let on = |l: LayerId| self.sheets.get(&l).and_then(|s| s.conductor_at(&[at]));
-        match (tech.attach, tech.role) {
-            (Some(conductor), _) => on(conductor),
-            (None, LayerRole::Metal(_) | LayerRole::Poly) => on(layer),
-            // A label on a layer for text alone: the top metal there.
-            (None, LayerRole::Label) => (0..=9)
-                .rev()
-                .find_map(|n| self.with_role(LayerRole::Metal(n)).into_iter().find_map(on)),
-            _ => None,
-        }
-    }
-
-    /// The conductor of `role` at `at`.
-    fn conductor(&self, role: LayerRole, at: &[Pt]) -> Option<usize> {
-        let layers = self.with_role(role);
-        layers
-            .iter()
-            .find_map(|l| self.sheets.get(l)?.conductor_at(at))
-    }
-
-    fn gates(
-        &self,
-        active: &[(LayerId, bool, Sheet)],
-        in_well: &dyn Fn(Pt) -> Option<usize>,
-        is_deep: &dyn Fn(Pt) -> bool,
-        substrate: usize,
-        found: &mut Vec<Found>,
-    ) {
-        let open = |role| {
-            let layers = self.with_role(role).into_iter();
-            layers.filter_map(|l| Some((l, self.flat.open.get(&l)?.clone())))
-        };
-        let poly: Vec<Outline> = open(LayerRole::Poly).flat_map(|(_, o)| o).collect();
-        for (layer, shapes) in open(LayerRole::Diffusion) {
-            for gate in pieces(layer, combined_rings(&shapes, &poly, Combine::Intersect)) {
-                let at = gate.inside();
-                let mut pins = Vec::new();
-                pins.extend(
-                    self.conductor(LayerRole::Poly, &[at])
-                        .map(|n| (Role::Gate, n)),
-                );
-                let mut edge = 0.0;
-                for (_, _, sheet) in active.iter().filter(|(l, _, _)| *l == layer) {
-                    for i in sheet.touching(&gate) {
-                        let shared = sheet.pieces.get(i).map_or(0.0, |p| gate.shared_edge(p));
-                        if shared > 0.0 {
-                            edge += shared;
-                            pins.push((Role::Channel, sheet.first + i));
-                        }
-                    }
-                }
-                let well = in_well(at);
-                match well {
-                    Some(well) => pins.push((Role::Body, well)),
-                    None if !is_deep(at) => pins.push((Role::Body, substrate)),
-                    None => {}
-                }
-                let area: f64 = polygon_area(gate.rings.first().map_or(&[][..], Vec::as_slice));
-                let width = edge / 2.0;
-                let kind = if well.is_some() {
-                    Kind::Pmos
-                } else {
-                    Kind::Nmos
-                };
-                found.push(Found {
-                    part: Part {
-                        names: self.placed_as(at),
-                        width: (width > 0.0).then_some(width * self.dbu_um),
-                        length: (width > 0.0).then(|| area / width * self.dbu_um),
-                        ..Part::new(kind, pins)
-                    },
-                    outline: gate,
-                    places: Vec::new(),
-                });
-            }
-        }
-    }
-
-    /// The name of the placement a device is in.
-    fn placed_as(&self, (x, y): Pt) -> Vec<String> {
-        let holds = |b: &BBox| x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
-        let name = self
-            .flat
-            .named
-            .iter()
-            .find(|(_, b)| holds(b))
-            .map(|(n, _)| n.clone());
-        name.into_iter().collect()
-    }
-
-    fn resistors(&self, found: &mut Vec<Found>) {
-        for (conductor, mark) in self.known.resistors {
-            let (Some(layer), Some(sheet)) = (self.id(*conductor), self.sheet(*conductor)) else {
-                continue;
-            };
-            let marks = self.shapes(*mark);
-            // Where the conductor is left out under the mark, that is all there is of the resistor.
-            let open = self.known.open_marks.contains(mark);
-            let of = if open { marks } else { self.shapes(*conductor) };
-            let bodies = combined_rings(of, marks, Combine::Intersect);
-            for body in pieces(layer, bodies) {
-                let ends = sheet
-                    .touching(&body)
-                    .into_iter()
-                    .map(|i| (Role::End, sheet.first + i));
-                found.push(Found {
-                    part: Part {
-                        names: self.placed_as(body.inside()),
-                        ..Part::new(Kind::Resistor, ends.collect())
-                    },
-                    outline: body,
-                    places: Vec::new(),
-                });
-            }
-        }
-    }
-
-    fn capacitors(&self, found: &mut Vec<Found>) {
-        for p in self.known.plates {
-            let (Some(plates), Some(bottoms)) = (self.sheet(p.plate), self.sheet(p.bottom)) else {
-                continue;
-            };
-            for (i, plate) in plates.pieces.iter().enumerate() {
-                let at = plate.inside();
-                let mut pins = vec![(Role::End, plates.first + i)];
-                pins.extend(bottoms.conductor_at(&[at]).map(|n| (Role::End, n)));
-                found.push(Found {
-                    part: Part {
-                        names: self.placed_as(at),
-                        ..Part::new(Kind::Capacitor, pins)
-                    },
-                    outline: plate.clone(),
-                    places: Vec::new(),
-                });
-            }
-        }
-    }
-
-    /// Placed cells that are parts, joined to the circuit where their labels are.
-    fn cells(&self, substrate: usize, found: &mut Vec<Found>) {
-        for w in &self.flat.wholes {
-            let (Some(name), Some(b)) = (self.names.get(&w.cell), self.boxes.get(&w.cell)) else {
-                continue;
-            };
-            let mut pins: Vec<(Role, usize)> = Vec::new();
-            let mut places = Vec::new();
-            for (pin, layer, at) in self.pins.get(&w.cell).into_iter().flatten() {
-                let role = Role::Named(pin.clone());
-                if pins.iter().any(|(r, _)| *r == role) {
-                    continue;
-                }
-                let at = w.at.apply(at.0, at.1);
-                if let Some(n) = self.labelled(*layer, at, substrate) {
-                    pins.push((role, n));
-                    places.push(at);
-                }
-            }
-            found.push(Found {
-                part: Part {
-                    names: w.name.iter().cloned().collect(),
-                    ..Part::new(Kind::Cell(name.clone()), pins)
-                },
-                outline: outline_of(b, &w.at),
-                places,
-            });
         }
     }
 
@@ -745,18 +597,6 @@ fn whole_outlines(a: &[Outline], b: &[Outline], how: Combine) -> Vec<Outline> {
     crate::region::combine(a, b, how, 1).unwrap_or_default()
 }
 
-/// The pin of a bipolar transistor that a label of its cell is about: one letter, as in netlists. PDKs write
-/// it out, or put more in front.
-fn bipolar_pin(label: &str) -> String {
-    match label {
-        "emitter" => "e",
-        "base" => "b",
-        "collector" => "c",
-        _ => label.rsplit('_').next().unwrap_or(label),
-    }
-    .to_owned()
-}
-
 /// The labels in a cell, by name in lower case.
 fn labels_of(cell: &crate::model::Cell) -> Vec<(String, LayerId, Pt)> {
     let label = |s: &crate::model::Shape| match &s.kind {
@@ -768,16 +608,6 @@ fn labels_of(cell: &crate::model::Cell) -> Vec<(String, LayerId, Pt)> {
         _ => None,
     };
     cell.shapes.iter().filter_map(label).collect()
-}
-
-/// The outline of a placed cell.
-fn outline_of(b: &BBox, at: &Transform) -> Piece {
-    let corners = [(b.x0, b.y0), (b.x1, b.y0), (b.x1, b.y1), (b.x0, b.y1)];
-    Piece {
-        layer: LayerId(u32::MAX),
-        rings: vec![corners.iter().map(|&(x, y)| at.apply(x, y)).collect()],
-        bbox: b.transformed(at),
-    }
 }
 
 fn sheets_height<'a>(

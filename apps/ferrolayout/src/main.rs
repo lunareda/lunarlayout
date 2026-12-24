@@ -235,7 +235,7 @@ fn run_gui(args: &[String]) -> Result<(), AppError> {
         options,
         Box::new(move |cc| {
             let kept = eframe::storage_dir("ferrolayout").map(|d| d.join("recovery"));
-            let recovery = Recovery::new(kept);
+            let recovery = Recovery::new(kept.as_deref());
             let settings = cc
                 .storage
                 .and_then(|s| eframe::get_value(s, app::CHECKS_KEY));

@@ -124,6 +124,12 @@ fn a_command_that_fails_changes_nothing() -> Result {
         ("layout.instance.add", json!({ "of": "top", "at": [0, 0] })),
         ("layout.cell.delete", json!({ "name": "via" })), // still placed in `top`
         ("layout.cell.rename", json!({ "to": "via" })),
+        // What the file could not hold: copies past its last place, and names that are too long.
+        (
+            "layout.instance.add",
+            json!({ "of": "via", "at": [0, 0], "cols": 1000, "dx": 5000 }),
+        ),
+        ("layout.cell.add", json!({ "name": "x".repeat(70_000) })),
         ("layout.nothing", json!({})),
     ] {
         // A far move works once from the origin; the second time it leaves the 32-bit range.

@@ -43,9 +43,10 @@ impl Layout {
             ));
         }
         let scale = Scale::between(source.dbu_um, self.dbu_um)?;
+        self.outlines_only |= source.outlines_only;
         let mut done = Imported::default();
         let mut names: HashMap<&str, String> = HashMap::new();
-        for original in children_first(source, cell)? {
+        for original in source.cells_in(cell)? {
             self.check_text(source, original)?;
             let mut copy = scale.cell(original).map_err(|why| {
                 invalid(format!(
@@ -73,6 +74,46 @@ impl Layout {
         }
         done.cell = names.remove(cell).unwrap_or_default();
         Ok(done)
+    }
+
+    /// `cell` and all it uses, each behind the cells it uses itself.
+    ///
+    /// # Errors
+    /// When a cell is missing, or holds itself.
+    pub fn cells_in(&self, cell: &str) -> Result<Vec<&Cell>, LayoutError> {
+        let find = |name: &str, user: Option<&str>| {
+            self.cell(name).ok_or_else(|| {
+                LayoutError::NotFound(match user {
+                    Some(user) => format!("`{user}` uses `{name}`, which is not in its file"),
+                    None => format!("no cell `{name}` in the layout"),
+                })
+            })
+        };
+        let first = find(cell, None)?;
+        let mut out = Vec::new();
+        let mut open = HashSet::from([first.name.as_str()]);
+        let mut done = HashSet::new();
+        let mut stack = vec![(first, 0usize)];
+        while let Some((cell, at)) = stack.last_mut() {
+            let cell = *cell;
+            let Some(r) = cell.refs.get(*at) else {
+                open.remove(cell.name.as_str());
+                done.insert(cell.name.as_str());
+                out.push(cell);
+                stack.pop();
+                continue;
+            };
+            *at += 1;
+            if done.contains(r.cell.as_str()) {
+                continue;
+            }
+            let child = find(&r.cell, Some(&cell.name))?;
+            if !open.insert(child.name.as_str()) {
+                return Err(invalid(format!("`{}` holds itself", child.name)));
+            }
+            stack.push((child, 0));
+        }
+        Ok(out)
     }
 
     /// The name for `new`, a cell of `source`: that of an equal cell here, or a free one. Says whether it
@@ -180,46 +221,6 @@ impl Layout {
 
 fn gds_of(layout: &Layout, shape: &Shape) -> Option<(i32, i32)> {
     layout.layer(shape.layer).and_then(|l| l.gds)
-}
-
-/// `cell` and all it uses, each behind the cells it uses itself.
-fn children_first<'a>(source: &'a Layout, cell: &str) -> Result<Vec<&'a Cell>, LayoutError> {
-    let find = |name: &str, user: Option<&str>| {
-        source.cell(name).ok_or_else(|| {
-            LayoutError::NotFound(match user {
-                Some(user) => format!("`{user}` uses `{name}`, which is not in its file"),
-                None => format!("no cell `{name}` in the library"),
-            })
-        })
-    };
-    let first = find(cell, None)?;
-    let mut out = Vec::new();
-    let mut open = HashSet::from([first.name.as_str()]);
-    let mut done = HashSet::new();
-    let mut stack = vec![(first, 0usize)];
-    while let Some((cell, at)) = stack.last_mut() {
-        let cell = *cell;
-        let Some(r) = cell.refs.get(*at) else {
-            open.remove(cell.name.as_str());
-            done.insert(cell.name.as_str());
-            out.push(cell);
-            stack.pop();
-            continue;
-        };
-        *at += 1;
-        if done.contains(r.cell.as_str()) {
-            continue;
-        }
-        let child = find(&r.cell, Some(&cell.name))?;
-        if !open.insert(child.name.as_str()) {
-            return Err(invalid(format!(
-                "`{}` holds itself in its file",
-                child.name
-            )));
-        }
-        stack.push((child, 0));
-    }
-    Ok(out)
 }
 
 /// From the units of one layout to those of another, as a fraction.

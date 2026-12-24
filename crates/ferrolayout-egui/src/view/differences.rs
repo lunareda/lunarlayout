@@ -51,6 +51,17 @@ fn around(outlines: &[Vec<[f64; 2]>]) -> Option<[f64; 4]> {
     })
 }
 
+/// Whether the outline fills its box, as that of a slanted wire does not.
+fn is_box(points: &[Pos2]) -> bool {
+    let &[a, b, c, d] = points else {
+        return false;
+    };
+    let same = |p: f32, q: f32| (p - q).abs() < 0.01;
+    let level = same(a.y, b.y) && same(b.x, c.x) && same(c.y, d.y) && same(d.x, a.x);
+    let upright = same(a.x, b.x) && same(b.y, c.y) && same(c.x, d.x) && same(d.y, a.y);
+    level || upright
+}
+
 /// The least width of a wire found by its name, in pixels.
 const MIN_FOUND_PX: f32 = 2.5;
 
@@ -60,6 +71,7 @@ impl LayoutViewState {
     pub fn show_found(&mut self, outlines: Vec<Vec<[f64; 2]>>) -> bool {
         let area = around(&outlines);
         self.found = outlines;
+        self.found_drawn = false;
         if let Some(area) = area {
             self.zoom_to_um(area);
         }
@@ -73,6 +85,7 @@ impl LayoutViewState {
         self.differences.shown = Some(index);
         self.differences.hide = false;
         self.active_marker = None;
+        self.found.clear();
         self.zoom_to_um(area);
         self.pending_cell = Some(cell.clone());
         Some(cell)
@@ -143,13 +156,18 @@ impl LayoutView<'_> {
             if !rect.intersects(bounds) {
                 continue;
             }
-            if points.len() == 4 {
+            if is_box(&points) {
                 let size = bounds.size().max(egui::Vec2::splat(MIN_FOUND_PX));
                 let wire = Rect::from_center_size(bounds.center(), size);
                 painter.rect_filled(wire, 0.0, self.style.marker);
             } else {
                 let stroke = Stroke::new(MIN_FOUND_PX, self.style.marker);
-                painter.add(Shape::closed_line(points, stroke));
+                if points.len() == 4 {
+                    let color = self.style.marker;
+                    painter.add(Shape::convex_polygon(points, color, stroke));
+                } else {
+                    painter.add(Shape::closed_line(points, stroke));
+                }
             }
         }
     }
@@ -177,7 +195,7 @@ impl LayoutView<'_> {
                 painter.circle_stroke(bounds.center(), MIN_MARKER_PX / 2.0, stroke);
                 continue;
             }
-            if shown && points.len() == 4 {
+            if shown && is_box(&points) {
                 painter.rect_filled(bounds, 0.0, color.gamma_multiply(0.25));
             }
             painter.add(Shape::closed_line(points, stroke));

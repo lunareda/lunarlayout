@@ -78,6 +78,13 @@ struct Wanted {
     model: String,
 }
 
+/// Whether the library `from` of a PDK is that of its devices, such as `sky130_fd_pr`. A file of the project is
+/// named by its path.
+fn has_devices(from: &str) -> bool {
+    let library = from.split('/').next().unwrap_or_default();
+    library.ends_with("_pr") && !library.contains(['\\', ':'])
+}
+
 /// The cells of the PDK's `libraries` that the netlist uses and the layout does not have.
 fn from_libraries(
     layout: &Layout,
@@ -102,7 +109,7 @@ fn from_libraries(
         };
         let (from, name) = listed.get(model)?;
         // The devices in a library have one size, which may not be the one that is asked for.
-        let other_size = p.sized && from.contains("_pr");
+        let other_size = p.sized && has_devices(from);
         (!has.contains(model) && !other_size && seen.insert(model)).then(|| Wanted {
             from: (*from).to_owned(),
             cell: (*name).to_owned(),
@@ -500,7 +507,9 @@ impl<'a> Placer<'a> {
                 (item.copies, step),
                 start,
             )?;
-            let next = x + step * i32::try_from(item.copies).unwrap_or(1);
+            let wide = step.saturating_mul(i32::try_from(item.copies).unwrap_or(i32::MAX));
+            let next = x.checked_add(wide).filter(|v| *v < i32::MAX / 4);
+            let next = next.ok_or_else(|| invalid("the devices do not fit into the layout"))?;
             if let Some((_, d)) = self.drawn.values().find(|(name, _)| *name == item.cell) {
                 for (all, own) in [(&mut active, d.active), (&mut outline, d.outline)] {
                     let own = [
@@ -536,8 +545,16 @@ impl<'a> Placer<'a> {
             let id = self.work.state.current_mut()?.add_shape(layer, kind, None);
             self.work.state.selection.insert(id);
         }
-        let top = tie_y.max(devices_y + height + if p_type { 0 } else { more });
-        Ok(top + tie_h + under + BETWEEN_ROWS)
+        // P rows end with their tie, as the devices are below it. The well of the row after them reaches down
+        // from its devices too.
+        let (top, room) = if p_type {
+            (tie_y + tie_h, 2 * under)
+        } else {
+            (devices_y + height + more + tie_h, under)
+        };
+        let next = top.checked_add(room + BETWEEN_ROWS);
+        next.filter(|v| *v < i32::MAX / 4)
+            .ok_or_else(|| invalid("the devices do not fit into the layout"))
     }
 
     /// Cells of the layout in rows above everything else, each on a line.
@@ -555,7 +572,7 @@ impl<'a> Placer<'a> {
                 .0
                 .saturating_mul(i32::try_from(item.copies).unwrap_or(1));
             if x > 0 && f64::from(x) + f64::from(wide) > longest {
-                y += height + BETWEEN_ROWS;
+                y = y.saturating_add(height + BETWEEN_ROWS);
                 (x, height) = (0, 0);
             }
             let at = (x - item.corner.0, y - item.corner.1);

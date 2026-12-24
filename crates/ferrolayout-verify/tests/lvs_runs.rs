@@ -13,12 +13,14 @@ use ferrolayout_verify::{
 #[derive(Debug, Default)]
 struct Tools {
     klayout: ToolOutput,
+    /// What every file says after the PDK's set-up.
+    file: &'static str,
     requests: Mutex<Vec<ToolRequest>>,
 }
 
 impl ToolHost for Tools {
     fn read_file(&self, _path: &str, _max: usize) -> Result<Vec<u8>, VerifyError> {
-        Ok(b"lappend devices nfet".to_vec())
+        Ok(format!("lappend devices nfet\n{}", self.file).into_bytes())
     }
     fn resolve(&self, path: &str) -> Option<String> {
         Some(path.to_owned())
@@ -117,6 +119,35 @@ fn netgen_ignores_the_simulation_flag_of_ihp_devices() -> Result<(), VerifyError
             assert!(setup.contains("delete mm_ok"), "{setup}");
         }
     }
+    Ok(())
+}
+
+/// A cell from another file kept a supply of its own, so the comparison failed.
+#[test]
+fn cells_of_other_files_get_the_global_nets_too() -> Result<(), VerifyError> {
+    let tools = Tools {
+        file: ".subckt inc a\nM1 a a VDD VDD nfet\n.ends\n",
+        ..Tools::default()
+    };
+    let options = LvsOptions {
+        includes: vec!["/d/inc.spice".to_owned()],
+        ..LvsOptions::default()
+    };
+    let spice = ".GLOBAL VDD\n.subckt top a\nX1 a inc\n.ends\n";
+    run_lvs(
+        &tools,
+        &gds()?,
+        &pdk("sky130A"),
+        "top",
+        schematic(spice),
+        &options,
+    )?;
+    let requests = tools.requests.lock().map(|r| r.clone()).unwrap_or_default();
+    let files = requests.iter().flat_map(|r| &r.files);
+    let sent = files.filter(|(name, _)| name == "schematic.spice");
+    let sent: String = sent.map(|(_, t)| String::from_utf8_lossy(t)).collect();
+    assert!(sent.contains("X1 vdd a inc\n"), "{sent}");
+    assert!(sent.contains(".subckt inc vdd a\n"), "{sent}");
     Ok(())
 }
 

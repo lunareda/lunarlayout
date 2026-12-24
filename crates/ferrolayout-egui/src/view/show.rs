@@ -70,8 +70,18 @@ impl<'a> LayoutView<'a> {
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         sink.register_rect("layout.view", rect);
         let identity = Identity::of(&self);
+        state.edit.follow_names(self.layout, &identity.cell);
         match state.identity.take() {
             Some(old) if old == identity => {}
+            Some(old)
+                if old.document == identity.document
+                    && self.layout.cell(&old.cell).is_none()
+                    && state.edit.is_way_to(self.layout, &identity.cell) =>
+            {
+                // It only has another name now.
+                state.fitted = None;
+                state.cache = None;
+            }
             Some(old) if old.document == identity.document => {
                 state.change_cell(&old.cell, &identity.cell);
             }
@@ -170,12 +180,13 @@ impl<'a> LayoutView<'a> {
             found.update(cache, tech, &state.analysis, &state.hidden, tol);
             cache.found = found;
         }
-        let more = self.source.is_some_and(|editor| {
+        let next = self.source.and_then(|editor| {
             let now = ui.input(|i| i.time);
             state.follow_schematic(editor, self.editor.is_some(), now, rect)
         });
-        if more {
-            ui.ctx().request_repaint();
+        if let Some(seconds) = next {
+            let wait = std::time::Duration::from_secs_f64(seconds.clamp(0.0, 1.0));
+            ui.ctx().request_repaint_after(wait);
         }
         let marked = state.probe.has_shapes();
         {
@@ -250,6 +261,7 @@ impl<'a> LayoutView<'a> {
         }
         self.paint_differences(&painter, rect, state);
         self.paint_found(&painter, rect, state);
+        state.found_drawn = !state.found.is_empty();
         if let Some([x0, y0, x1, y1]) = state.highlight {
             let a = state.to_screen(rect, (x0, y0));
             let b = state.to_screen(rect, (x1, y1));

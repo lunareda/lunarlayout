@@ -8,6 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use ferrolayout::circuit::spice;
+
 use crate::files::LayoutSource;
 use crate::host::{Tool, ToolHost, ToolRequest};
 use crate::netgen::{self, Difference, Verdict};
@@ -138,7 +140,7 @@ impl SchematicNetlist<'_> {
     /// Its text, when it holds the cell to compare.
     fn checked(&self) -> Result<String, VerifyError> {
         if Names::of(self.spice).defined.contains(&key(self.cell)) {
-            return Ok(globals::as_pins(self.spice, self.cell));
+            return Ok(self.spice.to_owned());
         }
         Err(VerifyError::Invalid(format!(
             "the schematic netlist has no subcircuit `{}`",
@@ -172,6 +174,8 @@ pub fn run_lvs(
     for file in add_pdk_cells(host, pdk, &setup_text, &mut spice)? {
         report.notes.push(format!("cells taken from {file}"));
     }
+    // With all cells in it: one from another file can need a global net too.
+    spice = globals::as_pins(&spice, schematic.cell);
 
     let extracted = extract(host, source, pdk, cell, options.timeout_ms)?;
     report.duration_ms = extracted.duration_ms;
@@ -392,6 +396,42 @@ fn append(spice: &mut String, more: &str) -> Result<(), VerifyError> {
     spice.push_str(more);
     spice.push('\n');
     Ok(())
+}
+
+/// How many of the words after a part's name are its nets, and the cell it places when it is an `X`.
+///
+/// The last word before the parameters is the cell, model or value, which a part with two pins can do
+/// without, as in `R1 a b R=1k`. CDL writes a `/` between the nets and the cell. Behind the nets of a
+/// source can come any number of words, as in `V1 a b PULSE(0 1.8 0 1n)`.
+pub(crate) fn nets_and_cell<S: AsRef<str>>(words: &[S]) -> (usize, Option<&str>) {
+    let letter = words.first().and_then(|w| w.as_ref().chars().next());
+    let letter = letter.map_or(' ', |c| c.to_ascii_lowercase());
+    let rest = words.get(1..).unwrap_or_default();
+    let word = |i: usize| rest.get(i).map(AsRef::as_ref);
+    let plain = rest
+        .iter()
+        .map(AsRef::as_ref)
+        .take_while(|w| !w.contains('=') && !w.starts_with('$') && *w != "/")
+        .count();
+    let last = plain.saturating_sub(1);
+    let split = word(plain) == Some("/");
+    let nets = match letter {
+        'v' | 'i' | 'b' | 'f' | 'h' => plain.min(2),
+        // `E1 a b c d 10` has four, `E1 a b POLY(1) c d 0 10` and `E1 a b value={..}` two in front.
+        'e' | 'g' => {
+            let plain_number = word(4).is_some_and(|w| spice::number(w).is_some());
+            if plain_number && !word(2).is_some_and(|w| w.contains('(')) {
+                4
+            } else {
+                plain.min(2)
+            }
+        }
+        _ if split => plain,
+        'x' => last,
+        _ => last.max(2).min(plain),
+    };
+    let cell = if split { word(plain + 1) } else { word(nets) };
+    (nets, cell.filter(|_| letter == 'x'))
 }
 
 /// SPICE names are the same in upper and lower case.

@@ -86,15 +86,15 @@ impl NativeToolHost {
             tool.label()
         ))
     }
+}
 
+impl ToolHost for NativeToolHost {
     fn stopped(&self) -> bool {
         self.stop
             .as_ref()
             .is_some_and(|s| s.load(Ordering::Relaxed))
     }
-}
 
-impl ToolHost for NativeToolHost {
     fn read_file(&self, path: &str, max: usize) -> Result<Vec<u8>, VerifyError> {
         read_bounded(Path::new(path), max).map_err(|e| match e {
             ReadError::TooBig => {
@@ -290,15 +290,21 @@ fn link(target: &Path, at: &Path) -> std::io::Result<()> {
 /// folder and a copy of a file need no special right.
 #[cfg(windows)]
 fn link(target: &Path, at: &Path) -> std::io::Result<()> {
+    use std::os::windows::process::CommandExt;
     if !target.is_dir() {
         return std::os::windows::fs::symlink_file(target, at)
             .or_else(|_| fs::copy(target, at).map(|_| ()));
     }
     std::os::windows::fs::symlink_dir(target, at).or_else(|e| {
         let mut cmd = Command::new("cmd");
-        cmd.args(["/D", "/C", "mklink", "/J"])
-            .arg(at.to_string_lossy().replace('/', "\\"))
-            .arg(target.to_string_lossy().replace('/', "\\"))
+        // `mklink` belongs to `cmd`, which reads its line in its own way: the quotes keep signs such as
+        // `&` apart, and what a variable holds is not looked at for `%` again.
+        cmd.raw_arg(r#"/D /V:OFF /C mklink /J "%FERROLAYOUT_AT%" "%FERROLAYOUT_TO%""#)
+            .env("FERROLAYOUT_AT", at.to_string_lossy().replace('/', "\\"))
+            .env(
+                "FERROLAYOUT_TO",
+                target.to_string_lossy().replace('/', "\\"),
+            )
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());

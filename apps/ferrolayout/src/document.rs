@@ -43,10 +43,12 @@ impl Document {
         Ok(Self::of(Editor::blank("LIB", "top", pdk)?, None))
     }
 
-    pub fn open(path: &Path) -> Result<Self, AppError> {
+    /// Read the file at `path`; `pdk_root` is the folder of the PDKs that a DEF file needs cells from, if it
+    /// is not the usual one.
+    pub fn open(path: &Path, pdk_root: &str) -> Result<Self, AppError> {
         // Before reading, so that a change made while reading is noticed when saving.
         let before = FileStamp::of(path);
-        let editor = Editor::new(load_layout_file(path)?, None)?;
+        let editor = Editor::new(load_layout_file(path, pdk_root)?, None)?;
         let mut doc = Self::of(editor, Some(path.to_path_buf()));
         doc.on_disk = before;
         Ok(doc)
@@ -54,7 +56,7 @@ impl Document {
 
     /// Unsaved work kept from an earlier run. It belongs to its original file, but is not in it.
     pub fn recovered(left: &Left) -> Result<Self, AppError> {
-        let mut doc = Self::open(&left.layout)?;
+        let mut doc = Self::open(&left.layout, "")?;
         doc.on_disk = left.on_disk;
         doc.path.clone_from(&left.original);
         doc.unsaved = true;
@@ -126,23 +128,23 @@ mod tests {
         assert!(doc.is_modified());
         doc.save(&path)?;
         assert!(!doc.is_modified() && !doc.changed_on_disk());
-        assert_eq!(Document::open(&path)?.editor.cell(), "top");
+        assert_eq!(Document::open(&path, "")?.editor.cell(), "top");
         fs::write(&path, b"someone else")?;
         assert!(doc.changed_on_disk());
         // Recovered work is unsaved until it is saved to the file it came from.
         let kept = dir.join("kept.gds");
         doc.save(&kept)?;
-        let mut back = Document::recovered(&Left {
-            layout: kept,
-            original: Some(path.clone()),
-            on_disk: FileStamp::of(&dir),
-        })?;
+        let mut back = Document::recovered(&Left::new(kept, path.clone(), FileStamp::of(&dir)))?;
         assert!(back.is_modified());
         assert!(back.changed_on_disk(), "since the work was kept");
         assert_eq!(back.save_target(), Some(path.clone()));
         back.save(&path)?;
         assert!(!back.is_modified());
         fs::remove_dir_all(&dir)?;
+        // Only the ending of the format is one.
+        assert_eq!(crate::save::plain_name("chip_v1.2.gds.gz"), "chip_v1.2");
+        let typed = crate::save::as_gds(PathBuf::from("/d/chip_v1.2"));
+        assert_eq!(typed, PathBuf::from("/d/chip_v1.2.gds"));
         Ok(())
     }
 }

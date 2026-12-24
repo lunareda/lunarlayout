@@ -343,6 +343,15 @@ impl Checks {
         );
         about(ui, r.tool, &r.layout_cell, &found.pdk, r.duration_ms);
         stale(ui, found.of, now);
+        if self
+            .netlist
+            .as_ref()
+            .is_some_and(|(_, n)| *n != found.netlist)
+        {
+            let [_, _, warning] = colors(ui);
+            let text = "The schematic's netlist has changed since. Run it again.";
+            wrapped(ui, RichText::new(text).color(warning));
+        }
         ui.weak(format!(
             "Devices: {} in the layout, {} in {}. Nets: {} and {}.",
             r.devices.layout,

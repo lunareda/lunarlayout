@@ -247,11 +247,11 @@ impl CrossProbe {
                     .any(|m| !self.pieces(&m.object).is_empty()))
     }
 
-    /// Do a little of what is due. Returns whether there is more to do.
-    fn advance(&mut self, editor: &Editor, needed: bool, now: f64) -> bool {
+    /// Do a little of what is due. Returns in how many seconds to go on, when there is more to do.
+    fn advance(&mut self, editor: &Editor, needed: bool, now: f64) -> Option<f64> {
         let Some(schematic) = self.schematic.as_ref().filter(|_| needed) else {
             self.run = None;
-            return false;
+            return None;
         };
         let key = Key {
             schematic: schematic.count,
@@ -262,7 +262,7 @@ impl CrossProbe {
         match &self.done {
             Some((k, _)) if *k == key => {
                 self.run = None;
-                return false;
+                return None;
             }
             // Nothing of another cell must be seen in this one.
             Some((k, _)) if k.cell != key.cell => self.done = None,
@@ -276,8 +276,9 @@ impl CrossProbe {
             let big = self
                 .found()
                 .is_some_and(|p| p.drawn().nets.iter().map(Vec::len).sum::<usize>() > BIG);
-            if big && now - since < PAUSE {
-                return true;
+            let left = PAUSE - (now - since);
+            if big && left > 0.0 {
+                return Some(left);
             }
             let start = || -> Result<(Circuit, Extraction), ferrolayout::LayoutError> {
                 let layout = editor.layout();
@@ -298,7 +299,7 @@ impl CrossProbe {
                 Err(e) => {
                     self.done = Some((key, Err(e.to_string())));
                     self.run = None;
-                    return false;
+                    return None;
                 }
             }
         }
@@ -306,7 +307,7 @@ impl CrossProbe {
             && work.size() > AT_ONCE
             && !work.step()
         {
-            return true;
+            return Some(0.0);
         }
         if let Some((key, circuit, work)) = self.run.take() {
             let probe = Probe::join(&circuit, work.finish());
@@ -316,20 +317,20 @@ impl CrossProbe {
                 seed.sure = false;
             }
         }
-        false
+        None
     }
 }
 
 impl LayoutViewState {
     /// Keep the schematic up to date with the layout, take in a click with the net tool and go where the
-    /// host asked to. Returns whether there is more to do. `editing` while the tools to draw are out.
+    /// host asked to. Returns in how many seconds to go on, when there is more to do. `editing` while the tools to draw are out.
     pub(super) fn follow_schematic(
         &mut self,
         editor: &Editor,
         editing: bool,
         now: f64,
         rect: Rect,
-    ) -> bool {
+    ) -> Option<f64> {
         if std::mem::take(&mut self.probe.drop_seed) {
             self.analysis.net_seed = None;
         }
@@ -340,7 +341,8 @@ impl LayoutViewState {
             || p.go_to.is_some()
             || self.analysis.net_tool
             || self.analysis.net_seed.is_some();
-        let more = p.advance(editor, needed, now);
+        let next = p.advance(editor, needed, now);
+        let more = next.is_some();
         match self.analysis.net_seed {
             None => p.seed = None,
             Some(at) => {
@@ -365,10 +367,10 @@ impl LayoutViewState {
                     (b.width().max(b.height()) * ROOM).max(MIN_ROOM / editor.layout().dbu_um);
                 self.fit_to(b.grown(room), rect, 1.0);
                 self.highlight = None;
-                return true;
+                return Some(0.0);
             }
         }
-        more
+        next
     }
 }
 

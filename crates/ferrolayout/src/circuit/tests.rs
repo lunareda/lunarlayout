@@ -304,6 +304,63 @@ fn placed_devices_tell_what_is_still_to_be_wired() -> Result {
     Ok(())
 }
 
+/// A transistor of three gates, its first area joined to its last: that is source and drain.
+#[test]
+fn a_wire_from_source_to_drain_is_a_short_with_any_number_of_gates() -> Result {
+    let mut l = Layout::new("test", 0.001)?;
+    l.create_cell("top")?;
+    boxes(&mut l, "top", DIFF, &[[0, 0, 1700, 1000]])?;
+    let gates = [300, 750, 1200].map(|x| [x, -200, x + 150, 1200]);
+    boxes(&mut l, "top", POLY, &gates)?;
+    boxes(&mut l, "top", POLY, &[[300, 1200, 1350, 1400]])?;
+    let cuts = [50, 1450].map(|x| [x, 400, x + 170, 570]);
+    boxes(&mut l, "top", CONTACT, &cuts)?;
+    let wires = [[0, 300, 250, 1900], [1420, 300, 1670, 1900]];
+    boxes(&mut l, "top", LI, &wires)?;
+    let netlist =
+        ".subckt top d g s b\nXM1 d g s b sky130_fd_pr__nfet_01v8 L=0.15 W=3 nf=3\n.ends\n";
+    let outer = l.create_cell("outer")?;
+    if let Some(cell) = l.cell_mut(outer) {
+        let id = cell.place("top", Transform::default(), ArraySpec::single());
+        let r = cell.cell_ref_mut(id).ok_or("no placement")?;
+        r.set_instance_name(Some("M1".to_owned()));
+    }
+    let shorts = |l: &Layout| -> Result<usize> {
+        let hierarchy = Hierarchy::new(l);
+        let subject = Subject {
+            layout: l,
+            hierarchy: &hierarchy,
+            cell: "outer",
+            pdk: None,
+        };
+        Ok(Probe::new(&subject, netlist, Some("top"), 1000)?
+            .shorts
+            .len())
+    };
+    assert_eq!(shorts(&l)?, 0);
+    boxes(&mut l, "top", LI, &[[0, 1700, 1670, 1900]])?;
+    assert_eq!(shorts(&l)?, 1);
+    Ok(())
+}
+
+/// What netlists for LVS write in their own way.
+#[test]
+fn devices_are_read_in_the_ways_of_lvs_netlists() -> Result {
+    let text = ".subckt t a b s\nR1 a b 10k $SUB=s $[rhigh] $W=1u $ 5 squares\n\
+        R2 a b 10k $as drawn\nQ1 a b s s npn13G2 2\n.ends\n";
+    let cells = HashSet::from(["npn13g2".to_owned()]);
+    let read = spice::read(text, None, &cells)?;
+    let [r1, r2, q1] = read.parts.as_slice() else {
+        return Err(format!("{:?}", read.parts).into());
+    };
+    assert_eq!((r1.model.as_str(), r1.width), ("rhigh", Some(1.0)));
+    assert_eq!(r1.pins.last(), Some(&(Role::Body, 2)));
+    assert_eq!((r2.model.as_str(), r2.pins.len()), ("", 2));
+    assert_eq!(q1.kind, Kind::Cell("npn13g2".to_owned()));
+    assert_eq!(q1.pins.len(), 4);
+    Ok(())
+}
+
 #[test]
 fn a_strip_marked_as_resistors_joins_nothing() -> Result {
     let mut l = Layout::new("test", 0.001)?;
@@ -323,5 +380,44 @@ fn a_strip_marked_as_resistors_joins_nothing() -> Result {
     let found = probe(&l, netlist)?;
     assert_eq!(found.shorts, []);
     assert_eq!(found.missing_devices, Vec::<String>::new());
+
+    // A ring of poly around them is on neither end, and one contact over a gap joins both sides of it.
+    let ring = [
+        [-600, -600, 2000, -400],
+        [-600, 600, 2000, 800],
+        [-600, -600, -400, 800],
+        [1800, -600, 2000, 800],
+    ];
+    boxes(&mut l, "top", POLY, &ring)?;
+    boxes(
+        &mut l,
+        "top",
+        LI,
+        &[[3000, 0, 3080, 200], [3100, 0, 3200, 200]],
+    )?;
+    boxes(&mut l, "top", CONTACT, &[[3005, 15, 3175, 185]])?;
+    let drawn = probe(&l, netlist)?;
+    let ends = drawn.drawn().circuit.parts.iter().map(|p| p.pins.len());
+    assert_eq!(ends.collect::<Vec<_>>(), [2, 2]);
+    let wire = drawn.at((3010.0, 100.0), |_| true).ok_or("no wire")?.1;
+    let is_li = |p: &&&Piece| Some(p.layer) == l.layer_by_gds(LI.0, LI.1);
+    assert_eq!(wire.iter().filter(is_li).count(), 2);
+
+    // Placed as a cell that is a part of the circuit, what is in it is no part.
+    let outer = l.create_cell("outer")?;
+    if let Some(cell) = l.cell_mut(outer) {
+        cell.place("top", Transform::default(), ArraySpec::single());
+    }
+    let hierarchy = Hierarchy::new(&l);
+    let subject = Subject {
+        layout: &l,
+        hierarchy: &hierarchy,
+        cell: "outer",
+        pdk: None,
+    };
+    let netlist = ".subckt outer A B\nX1 A B top\n.ends\n";
+    let outer = Probe::new(&subject, netlist, None, 1000)?;
+    let parts = outer.drawn().circuit.parts.iter().map(|p| p.kind.clone());
+    assert_eq!(parts.collect::<Vec<_>>(), [Kind::Cell("top".to_owned())]);
     Ok(())
 }

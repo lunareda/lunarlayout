@@ -109,7 +109,10 @@ impl LefLibrary {
                 }
                 "BEGINEXT" => while words.keyword("ENDEXT")? != "ENDEXT" {},
                 "END" => {
-                    if words.next() == Some("LIBRARY") {
+                    if words
+                        .next()
+                        .is_some_and(|w| w.eq_ignore_ascii_case("LIBRARY"))
+                    {
                         break;
                     }
                 }
@@ -150,6 +153,7 @@ impl LefLibrary {
         for name in &self.order {
             self.add_macro(name, &mut layout, &mut layers)?;
         }
+        layout.outlines_only = true;
         Ok(layout)
     }
 
@@ -253,7 +257,8 @@ impl LefLibrary {
                 }
                 "TYPE" => {
                     words.statement(&mut line)?;
-                    routing = line.first() == Some(&"ROUTING");
+                    let kind = line.first();
+                    routing = kind.is_some_and(|w| w.eq_ignore_ascii_case("ROUTING"));
                 }
                 "WIDTH" => {
                     words.statement(&mut line)?;
@@ -392,7 +397,7 @@ impl LefLibrary {
                 }
                 "SIZE" => {
                     words.statement(&mut line)?;
-                    line.retain(|w| *w != "BY");
+                    line.retain(|w| !w.eq_ignore_ascii_case("BY"));
                     cell.size = words.numbers(&line)?;
                 }
                 ";" => {}
@@ -430,11 +435,12 @@ impl LefLibrary {
                 }
                 "WIDTH" => width = Some(words.number(line.first())?),
                 "VIA" => {
-                    let at = usize::from(line.first() == Some(&"MASK")) * 2;
-                    let line = line.get(at..).unwrap_or(&[]);
-                    let [x, y] = words.numbers(line)?;
-                    if let Some(via) = line.get(2) {
-                        cell.vias.push(((*via).to_owned(), (x, y)));
+                    let place = after_marks(&line);
+                    let [x, y] = words.numbers(place)?;
+                    if let Some(via) = place.get(2) {
+                        for (dx, dy) in self.repeats(words, &line)? {
+                            cell.vias.push(((*via).to_owned(), (x + dx, y + dy)));
+                        }
                     }
                 }
                 _ => {
@@ -470,7 +476,7 @@ impl LefLibrary {
         words: &Words<'_>,
         line: &[&str],
     ) -> Result<Vec<(f64, f64)>, LayoutError> {
-        let Some(at) = line.iter().position(|w| *w == "DO") else {
+        let Some(at) = line.iter().position(|w| is_do(w)) else {
             return Ok(vec![(0.0, 0.0)]);
         };
         let of = line.get(at + 1..).unwrap_or(&[]);
@@ -479,7 +485,9 @@ impl LefLibrary {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped
         let count = |n: f64| n.clamp(1.0, 1e6) as u32;
         let (cols, rows) = (count(cols), count(rows));
-        self.repeated = self.repeated.saturating_add(cols as usize * rows as usize);
+        // In 32 bits, as in a browser, the product can be too big.
+        let all = (cols as usize).saturating_mul(rows as usize);
+        self.repeated = self.repeated.saturating_add(all);
         if self.repeated > MAX_REPEATED {
             return Err(LayoutError::LimitExceeded(format!(
                 "more than {MAX_REPEATED} repeated shapes"
@@ -487,6 +495,21 @@ impl LefLibrary {
         }
         let row = |r: u32| (0..cols).map(move |c| (f64::from(c) * dx, f64::from(r) * dy));
         Ok((0..rows).flat_map(row).collect())
+    }
+}
+
+fn is_do(word: &str) -> bool {
+    word.eq_ignore_ascii_case("DO")
+}
+
+/// The numbers of a shape or via, behind `MASK 1` and `ITERATE`.
+fn after_marks<'a, 'w>(mut line: &'w [&'a str]) -> &'w [&'a str] {
+    loop {
+        line = match line {
+            [word, _, rest @ ..] if word.eq_ignore_ascii_case("MASK") => rest,
+            [word, rest @ ..] if word.eq_ignore_ascii_case("ITERATE") => rest,
+            _ => return line,
+        }
     }
 }
 
@@ -499,14 +522,8 @@ fn points_of(
     if !matches!(word, "RECT" | "POLYGON" | "PATH") {
         return Ok(None);
     }
-    let mut line = line;
-    if let ["MASK", _, rest @ ..] = line {
-        line = rest;
-    }
-    if let ["ITERATE", rest @ ..] = line {
-        line = rest;
-    }
-    let end = line.iter().position(|w| *w == "DO").unwrap_or(line.len());
+    let line = after_marks(line);
+    let end = line.iter().position(|w| is_do(w)).unwrap_or(line.len());
     let line = line.get(..end).unwrap_or(&[]);
     let mut points = Vec::with_capacity(line.len() / 2);
     for pair in line.chunks(2) {

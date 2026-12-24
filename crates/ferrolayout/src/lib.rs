@@ -89,7 +89,7 @@ pub use tech::passives::{Capacitor, Resistor};
 pub use tech::rules::{Overlap, ViaRule, WireRule};
 pub use tech::transistors::{Tie, Transistor};
 pub use tech::{Doping, LayerRole, LayerTech, TechMap};
-pub use writers::{WriteOptions, gzip, write_gds};
+pub use writers::{WriteOptions, check_change, gzip, write_gds};
 
 /// Why a layout file could not be read or drawn.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

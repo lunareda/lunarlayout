@@ -36,6 +36,7 @@ pub(super) struct Area {
     pub parts: Vec<Part>,
     sides: Vec<Side>,
     index: SpatialIndex,
+    part_index: SpatialIndex,
 }
 
 /// Two sides that are too near to each other.
@@ -157,6 +158,8 @@ impl Area {
                 area.parts.push(Part { rings, bbox });
             }
         }
+        let boxes = area.parts.iter().enumerate();
+        area.part_index = SpatialIndex::build(boxes.map(|(i, p)| (p.bbox, i)).collect());
         let boxes = area.sides.iter().enumerate();
         area.index = SpatialIndex::build(boxes.map(|(i, s)| (around(s.a, s.b), i)).collect());
         area
@@ -176,12 +179,19 @@ impl Area {
 
     /// Whether `p` is in the area. A point on a side may count either way.
     pub fn covers(&self, p: Pt) -> bool {
-        let Some(end) = self.parts.iter().map(|part| part.bbox.x1).reduce(f64::max) else {
+        // Only the parts around it matter, and only as far as they reach.
+        let mut near = Vec::new();
+        self.part_index.query_point(p.0, p.1, 0.0, &mut near);
+        let ends = near
+            .iter()
+            .filter_map(|&i| Some(self.parts.get(i)?.bbox.x1));
+        let Some(end) = ends.reduce(f64::max) else {
             return false;
         };
         let ray = around(p, (end.max(p.0), p.1));
         let crossings = self.sides_in(&ray).filter(|(_, s)| {
-            (s.a.1 > p.1) != (s.b.1 > p.1)
+            near.contains(&s.part)
+                && (s.a.1 > p.1) != (s.b.1 > p.1)
                 && p.0 < (s.b.0 - s.a.0) * (p.1 - s.a.1) / (s.b.1 - s.a.1) + s.a.0
         });
         crossings.count() % 2 == 1

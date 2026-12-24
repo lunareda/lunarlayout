@@ -129,3 +129,23 @@ fn a_group_and_taking_it_apart_leave_the_drawing_as_it_was() -> Result {
     assert!(e.execute("layout.cell.ungroup", &json!({})).is_err());
     Ok(())
 }
+
+/// Taking such a cell apart used to go on for good.
+#[test]
+fn a_cell_that_holds_itself_in_its_file_is_not_taken_apart() -> Result {
+    let mut e = editor()?;
+    e.execute("layout.instance.add", &json!({ "of": "via", "at": [1, 1] }))?;
+    let mut layout = ferrolayout::Layout::clone(e.layout());
+    let via = layout.cell_position("via").and_then(|i| layout.cell_mut(i));
+    let shift = ferrolayout::Transform::shift(10.0, 0.0);
+    via.ok_or("no via")?
+        .place("via", shift, ferrolayout::ArraySpec::single());
+    let mut e = Editor::new(layout, Some("top"))?;
+    e.execute("layout.select.all", &json!({}))?;
+    assert!(
+        e.execute("layout.cell.ungroup", &json!({ "deep": true }))
+            .is_err()
+    );
+    e.execute("layout.cell.ungroup", &json!({}))?;
+    Ok(())
+}

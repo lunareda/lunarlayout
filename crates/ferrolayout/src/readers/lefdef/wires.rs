@@ -7,6 +7,9 @@ use super::{Words, lef::units};
 use crate::LayoutError;
 use crate::model::{ArraySpec, PathEnds, Point, ShapeKind, Transform};
 
+/// Most columns or rows of a via, as an array in GDSII can have.
+const MAX_COPIES: u32 = 32_767;
+
 /// A point of a wire, and how far the wire reaches past it.
 type Reach = (Point, Option<i32>);
 
@@ -209,8 +212,8 @@ fn steps(words: &Words<'_>, line: &[&str], at: usize) -> Result<ArraySpec, Layou
     let [dx, dy] = words.numbers(line.get(at + 5..).unwrap_or(&[]))?;
     let count = |i: usize| {
         let n = line.get(i).and_then(|w| w.parse::<u32>().ok());
-        n.filter(|n| *n > 0)
-            .ok_or_else(|| words.error("DO needs a count"))
+        n.filter(|n| (1..=MAX_COPIES).contains(n))
+            .ok_or_else(|| words.error(format!("DO needs a count from 1 to {MAX_COPIES}")))
     };
     Ok(ArraySpec {
         cols: count(at + 1)?,

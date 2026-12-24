@@ -5,7 +5,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-rust-version.workspace = true
+# For locks on files.
+rust-version = "1.89"
 publish = false
 
 [[bin]]

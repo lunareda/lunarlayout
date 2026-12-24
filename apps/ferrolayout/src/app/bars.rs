@@ -116,6 +116,34 @@ impl FerroLayoutApp {
         }
     }
 
+    /// What the reader left out of the layout, such as cells that no file describes.
+    pub(super) fn warnings(&self, ui: &mut egui::Ui) {
+        let warnings = self.doc.as_ref().map(|d| &d.editor.layout().warnings);
+        let Some(all) = warnings.filter(|w| !w.is_empty()) else {
+            return;
+        };
+        let text = if all.len() == 1 {
+            "1 warning".to_owned()
+        } else {
+            format!("{} warnings", all.len())
+        };
+        ui.menu_button(
+            RichText::new(text)
+                .small()
+                .color(ui.visuals().warn_fg_color),
+            |ui| {
+                ui.set_max_width(420.0);
+                egui::ScrollArea::vertical()
+                    .max_height(260.0)
+                    .show(ui, |ui| {
+                        for warning in all {
+                            ui.add(egui::Label::new(warning).wrap());
+                        }
+                    });
+            },
+        );
+    }
+
     pub(super) fn status_line(&self) -> String {
         let mut parts = Vec::new();
         if let Some(doc) = &self.doc {
@@ -126,6 +154,12 @@ impl FerroLayoutApp {
             let changed = if doc.is_modified() { " (unsaved)" } else { "" };
             parts.push(format!("{file}{changed}"));
             parts.push(doc.editor.cell().to_owned());
+            if doc.editor.layout().outlines_only {
+                // Also a GDSII file saved from it has no more than that.
+                parts.push(
+                    "Cells from LEF are only outlines: not to check or manufacture".to_owned(),
+                );
+            }
         }
         if let Some((x, y)) = self.last_hover_um {
             parts.push(format!("{x:.3}, {y:.3} um"));

@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 mod sky130;
 
-use super::{Names, cards, key};
+use super::{Names, cards, key, nets_and_cell};
 
 /// The netlist and the way back from KLayout's names, which are in capitals, to ours.
 #[derive(Debug, Default)]
@@ -289,7 +289,6 @@ impl Nets {
     fn rename(&self, card: &str, names: &mut BTreeMap<String, String>) -> Vec<String> {
         let mut words: Vec<String> = card.split_whitespace().map(str::to_owned).collect();
         let is_resistor = card.starts_with(['R', 'r']);
-        let is_cell = card.starts_with(['X', 'x']);
         // `R1 a b 10k $SUB=s $[model] ...` as `R1 a b s model ...`: KLayout drops `$SUB=s`, and the
         // IHP deck then takes the value for the substrate.
         if is_resistor
@@ -304,19 +303,7 @@ impl Nets {
             *sub = plain;
             words.remove(5);
         }
-        // Nets stand between the name and the model or value, which is the last word before the
-        // parameters. A two-pin part can do without one, as in `R1 a b R=1k`.
-        let plain = words
-            .iter()
-            .skip(1)
-            .take_while(|w| !w.contains('=') && !w.starts_with('$') && *w != "/")
-            .count();
-        let last = plain.saturating_sub(1);
-        let nets = if is_cell {
-            last
-        } else {
-            last.max(2).min(plain)
-        };
+        let (nets, _) = nets_and_cell(&words);
         for word in words.iter_mut().skip(1).take(nets) {
             let found = self.find(word);
             if found == key(word) {
@@ -329,7 +316,7 @@ impl Nets {
     }
 }
 
-fn strip_prefix_ci<'a>(word: &'a str, prefix: &str) -> Option<&'a str> {
+pub(super) fn strip_prefix_ci<'a>(word: &'a str, prefix: &str) -> Option<&'a str> {
     word.get(..prefix.len())
         .filter(|p| p.eq_ignore_ascii_case(prefix))
         .and_then(|_| word.get(prefix.len()..))

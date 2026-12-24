@@ -156,6 +156,25 @@ pub(super) fn add(work: &mut Work, params: &Value) -> Result<Value, EditError> {
     describe(&work.state, id)
 }
 
+/// The step `way` from one copy of a device to the next, after the device got `more` wide and high. It is as
+/// the device is turned.
+fn longer(t: &Transform, way: (f64, f64), more: (f64, f64)) -> (f64, f64) {
+    let along = |(x, y): (f64, f64), more: f64| -> f64 {
+        let far = way.0 * x + way.1 * y;
+        if far.abs() < 0.5 {
+            0.0
+        } else {
+            far.signum() * more
+        }
+    };
+    let (across, up) = ((t.a, t.d), (t.b, t.e));
+    let (dx, dy) = (along(across, more.0), along(up, more.1));
+    (
+        way.0 + across.0 * dx + up.0 * dy,
+        way.1 + across.1 * dx + up.1 * dy,
+    )
+}
+
 /// Put the cell of `item` into the placement `id`. The device keeps its place and direction.
 fn swap(
     placer: &mut Placer<'_>,
@@ -164,10 +183,30 @@ fn swap(
     alone: bool,
 ) -> Result<(), EditError> {
     let step = f64::from(placer.units.exact(item.size.0)?);
+    placer.work.measure();
+    let (state, hierarchy) = (&placer.work.state, &placer.work.hierarchy);
+    let size = |name: &str| {
+        let b = hierarchy.bbox(state.layout.cell_position(name)?)?;
+        Some((b.width(), b.height()))
+    };
+    let new = size(&item.cell);
+    let old = state.current()?.cell_ref(id);
+    let old = old.and_then(|r| size(&r.cell));
     let Some(r) = placer.work.state.current_mut()?.cell_ref_mut(id) else {
         return Ok(());
     };
     r.cell.clone_from(&item.cell);
+    // Rows and columns stay as the user has them, with the room between two that was there.
+    let count = r.array.count();
+    if count > 1 && (!alone || (r.array.rows > 1 && count == u64::from(item.copies))) {
+        if let (Some(old), Some(new)) = (old, new) {
+            let more = (new.0 - old.0, new.1 - old.1);
+            for way in [&mut r.array.col_step, &mut r.array.row_step] {
+                *way = longer(&r.transform, *way, more);
+            }
+        }
+        return Ok(());
+    }
     // Copies stand beside each other as the device is turned. Where the user made several placements of
     // them, those stay as they are.
     if alone {
@@ -195,7 +234,10 @@ fn tidy(work: &mut Work, pdk: &'static Profile, old: BTreeSet<String>) -> Result
         let Some(size) = DeviceSize::read(&name).filter(|_| !used) else {
             continue;
         };
-        let part = part_of(pdk, &size)?;
+        // A cell of the user may be called like a device that the PDK does not have.
+        let Ok(part) = part_of(pdk, &size) else {
+            continue;
+        };
         let before = layout.cells.len();
         // Drawing it again leads to the cell that is there, if that is still as it was drawn.
         let Ok(drawn) = Placer::new(work, pdk, HashMap::new()).one(&part)? else {
@@ -217,6 +259,7 @@ pub(super) fn set(work: &mut Work, params: &Value) -> Result<Value, EditError> {
     let id = p.id("id")?;
     let r = work.state.current()?.cell_ref(id);
     let old = r.and_then(|r| Some((r.array, r.cell.clone(), DeviceSize::read(&r.cell)?)));
+    let old = old.filter(|(_, _, size)| pdk.draws(&size.model));
     let (array, old_cell, old) =
         old.ok_or_else(|| invalid("this is no device drawn by its size"))?;
     let size = DeviceSize {
@@ -286,6 +329,11 @@ pub(super) fn update(work: &mut Work, params: &Value) -> Result<Value, EditError
         let own: Vec<_> = own.filter(|r| r.instance_name().is_some_and(is)).collect();
         before.extend(own.iter().map(|r| r.cell.clone()));
         let ids: Vec<ItemId> = own.iter().map(|r| r.id).collect();
+        if ids.is_empty() {
+            let why = "it is in a cell placed here; open that cell to change it";
+            skipped.push(json!({ "device": name, "model": part.model, "why": why }));
+            continue;
+        }
         for id in &ids {
             swap(&mut placer, *id, &item, ids.len() == 1)?;
             placer.work.state.selection.insert(*id);

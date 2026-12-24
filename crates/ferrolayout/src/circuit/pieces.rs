@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Pieces of merged layers: what they cover, what they touch, and which of them are joined.
 
-use crate::geom::{Pt, edges, points_bbox, polygons_touch};
+use std::collections::HashMap;
+
+use crate::geom::{Pt, edges, is_clear_inside, points_bbox, polygons_touch};
 use crate::model::{BBox, LayerId};
 use crate::query::SpatialIndex;
 
@@ -74,7 +76,14 @@ impl Piece {
 
     pub(super) fn touches(&self, other: &Self) -> bool {
         match (self.rings.first(), other.rings.first()) {
-            (Some(a), Some(b)) => polygons_touch(a, b),
+            (Some(a), Some(b)) => {
+                // What stands in a hole, as a resistor in a ring around it, touches nothing.
+                let in_hole = |of: &Self, one: &[Pt]| {
+                    let mut holes = of.rings.iter().skip(1);
+                    holes.any(|hole| is_clear_inside(one, hole))
+                };
+                polygons_touch(a, b) && !in_hole(self, b) && !in_hole(other, a)
+            }
             _ => false,
         }
     }
@@ -109,44 +118,97 @@ pub(super) fn pieces(layer: LayerId, rings: Vec<Vec<Vec<Pt>>>) -> Vec<Piece> {
     rings.into_iter().filter_map(whole).collect()
 }
 
+/// Pieces with more corners have their sides looked up by place too.
+const MANY_CORNERS: usize = 200;
+
+/// The sides of a big piece, to tell whether it covers a place without looking at all of them.
+#[derive(Debug, Clone, Default)]
+struct Sides {
+    all: Vec<(Pt, Pt)>,
+    index: SpatialIndex,
+}
+
+impl Sides {
+    fn new(piece: &Piece) -> Self {
+        let all: Vec<(Pt, Pt)> = piece.rings.iter().flat_map(|r| edges(r)).collect();
+        let around = |(a, b): &(Pt, Pt)| BBox::point(a.0, a.1).union(BBox::point(b.0, b.1));
+        let boxes = all.iter().map(around).zip(0..).collect();
+        Self {
+            index: SpatialIndex::build(boxes),
+            all,
+        }
+    }
+
+    /// As [`Piece::covers`]. The ray goes the short way through the piece, as a long comb has many teeth.
+    fn cover(&self, bbox: &BBox, (x, y): Pt) -> bool {
+        let up = bbox.height() < bbox.width();
+        let (x1, y1) = if up { (x, bbox.y1) } else { (bbox.x1, y) };
+        let mut near = Vec::new();
+        let ray = BBox {
+            x0: x,
+            y0: y,
+            x1: x1.max(x),
+            y1: y1.max(y),
+        };
+        self.index.query_bbox(&ray, &mut near);
+        let turned = |p: Pt| if up { (p.1, p.0) } else { p };
+        let (x, y) = turned((x, y));
+        let crossed = near.iter().filter_map(|&i| self.all.get(i)).filter(|side| {
+            let (a, b) = (turned(side.0), turned(side.1));
+            (a.1 > y) != (b.1 > y) && x < (b.0 - a.0) * (y - a.1) / (b.1 - a.1) + a.0
+        });
+        crossed.count() % 2 == 1
+    }
+}
+
 /// Pieces that can be looked up by place. As conductors they are numbered from `first` on.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Sheet {
     pub pieces: Vec<Piece>,
     index: SpatialIndex,
+    big: HashMap<usize, Sides>,
     pub first: usize,
 }
 
 impl Sheet {
     pub(super) fn new(pieces: Vec<Piece>) -> Self {
         let index = SpatialIndex::build(pieces.iter().map(|p| p.bbox).zip(0..).collect());
+        let corners = |p: &Piece| p.rings.iter().map(Vec::len).sum::<usize>();
+        let big = pieces.iter().enumerate();
+        let big = big.filter(|(_, p)| corners(p) > MANY_CORNERS);
+        let big = big.map(|(i, p)| (i, Sides::new(p))).collect();
         Self {
             pieces,
             index,
+            big,
             first: 0,
         }
+    }
+
+    fn covers(&self, i: usize, p: Pt) -> bool {
+        let covers = |piece: &Piece| match self.big.get(&i) {
+            Some(sides) => {
+                let b = &piece.bbox;
+                let inside = p.0 >= b.x0 && p.0 <= b.x1 && p.1 >= b.y0 && p.1 <= b.y1;
+                inside && sides.cover(b, p)
+            }
+            None => piece.covers(p),
+        };
+        self.pieces.get(i).is_some_and(covers)
     }
 
     pub(super) fn at(&self, p: Pt) -> Option<usize> {
         let mut near = Vec::new();
         self.index.query_point(p.0, p.1, 0.0, &mut near);
-        near.into_iter()
-            .find(|&i| self.pieces.get(i).is_some_and(|piece| piece.covers(p)))
+        near.into_iter().find(|&i| self.covers(i, p))
     }
 
     /// All pieces at `p`, for pieces that lie over each other.
     pub(super) fn all_at(&self, p: Pt) -> Vec<usize> {
         let mut near = Vec::new();
         self.index.query_point(p.0, p.1, 0.0, &mut near);
-        near.retain(|&i| self.pieces.get(i).is_some_and(|piece| piece.covers(p)));
+        near.retain(|&i| self.covers(i, p));
         near
-    }
-
-    /// Whether the box around some piece touches `b`.
-    pub(super) fn any_near(&self, b: &BBox) -> bool {
-        let mut near = Vec::new();
-        self.index.query_bbox(b, &mut near);
-        !near.is_empty()
     }
 
     /// The number of the conductor at one of the places.
@@ -155,6 +217,15 @@ impl Sheet {
             .iter()
             .find_map(|&p| self.at(p))
             .map(|i| self.first + i)
+    }
+
+    /// All conductors at the places on the cut `on`, which can lie over the gap between two of them.
+    pub(super) fn conductors_under(&self, on: &Piece) -> Vec<usize> {
+        let mut near = Vec::new();
+        self.index.query_bbox(&on.bbox, &mut near);
+        let places = on.probes();
+        near.retain(|&i| places.iter().any(|&p| self.covers(i, p)));
+        near.iter().map(|i| self.first + i).collect()
     }
 
     pub(super) fn touching(&self, piece: &Piece) -> Vec<usize> {

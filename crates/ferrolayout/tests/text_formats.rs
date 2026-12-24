@@ -3,9 +3,10 @@
 
 use ferrolayout::region::flat_outlines;
 use ferrolayout::{
-    BBox, DisplayItem, DisplayOptions, Hierarchy, Layout, LayoutError, LefLibrary, MarkerShape,
-    StipplePattern, build_display, find_names, load_mag, names_at, needed_macros, net_name,
-    parse_def, parse_lef, parse_lyp, parse_lyrdb, parse_mag,
+    ArraySpec, BBox, DisplayItem, DisplayOptions, Hierarchy, LayerId, Layout, LayoutError,
+    LefLibrary, MarkerShape, Point, ShapeKind, StipplePattern, Transform, build_display,
+    find_names, load_mag, names_at, needed_macros, net_name, parse_def, parse_lef, parse_lyp,
+    parse_lyrdb, parse_mag,
 };
 
 const CHILD: &str = "magic\ntech sky130A\nmagscale 1 2\ntimestamp 1\n<< metal1 >>\n\
@@ -222,6 +223,13 @@ fn a_routed_block_is_put_together_from_def_and_lef() -> Result<(), LayoutError> 
     assert!(nets.clone().any(|n| n == "clk") && nets.clone().any(|n| n == "VPWR"));
 
     // What the file names can be found by its name, and by its place.
+    let unnamed = parse_def(
+        &DEF.replace("u\\[0\\]", "u\\[0\\].q\\[1\\]"),
+        &LefLibrary::default(),
+    )?;
+    let hier_unnamed = Hierarchy::new(&unnamed);
+    let of_u = find_names(&unnamed, &hier_unnamed, "top", &["u".to_owned()]);
+    assert!(of_u.is_empty(), "a part of a bit is not that bit");
     let clk = find_names(&layout, &hier, "top", &["clk".to_owned()]);
     assert_eq!(clk.len(), 5, "a pin, two wires and two vias");
     assert_eq!(
@@ -239,6 +247,51 @@ fn a_routed_block_is_put_together_from_def_and_lef() -> Result<(), LayoutError> 
     }
     let unfinished = LEF.find("END cell").unwrap_or(0);
     assert!(parse_lef(LEF.get(..unfinished).unwrap_or("")).is_err());
+    Ok(())
+}
+
+/// Other forms of the same that programs write.
+#[test]
+fn def_and_lef_are_read_in_all_their_forms() -> Result<(), LayoutError> {
+    // An extension just before the cells hid all of them.
+    let extended = DEF.replace(
+        "COMPONENTS 5",
+        "BEGINEXT \"x\"\n - A \"b\"\nENDEXT\nCOMPONENTS 5",
+    );
+    assert_eq!(needed_macros(&extended)?, ["cell", "ghost"]);
+    // The place of a pin before its metal, the rule of a net after its wires, and a comment at a `;`.
+    let plain = placed_block()?;
+    let mut lef = LefLibrary::default();
+    lef.read(&LEF.replace("WIDTH 0.14 ; # um", "Width 0.14 ;# um"))?;
+    let other = DEF.replace(
+        "+ LAYER met2 ( -100 0 ) ( 100 400 ) + PLACED ( 5000 0 ) N",
+        "+ PLACED ( 5000 0 ) N + LAYER met2 ( -100 0 ) ( 100 400 )",
+    );
+    assert_ne!(other, DEF);
+    assert_eq!(parse_def(&other, &lef)?, plain);
+    let rule = "NONDEFAULTRULES 1 ;\n - wide + LAYER met2 WIDTH 400 + LAYER met1 WIDTH 400 ;\n\
+                END NONDEFAULTRULES\nNETS 1 ;";
+    let def = DEF.replace("NETS 1 ;\n - clk", &format!("{rule}\n - clk"));
+    let before = def.replace("( w A ) +", "( w A ) + NONDEFAULTRULE wide +");
+    let after = def.replace("5000 ) V12 ;", "5000 ) V12 + NONDEFAULTRULE wide ;");
+    let wide = parse_def(&before, &lef)?;
+    assert_eq!(wide, parse_def(&after, &lef)?);
+    assert_ne!(wide, parse_def(&def, &lef)?);
+
+    // Vias in a grid, and blocked areas of a cut, which are not those of the metal with its number.
+    let lef = LEF.replace(
+        "RECT 0 0.5 1 0.6 ;",
+        "RECT 0 0.5 1 0.6 ;\n VIA ITERATE 0.2 0.2 V12 DO 2 BY 3 STEP 0.3 0.3 ;\n\
+         LAYER via ;\n RECT 0 0 0.1 0.1 ;",
+    );
+    let cell = parse_lef(&lef)?;
+    assert_eq!(cell.cell("cell").map(|c| c.refs.len()), Some(6));
+    let on = |gds| {
+        let id = cell.layer_by_gds(68, gds);
+        let shapes = cell.cell("cell").into_iter().flat_map(|c| &c.shapes);
+        shapes.filter(|s| Some(s.layer) == id).count()
+    };
+    assert_eq!((on(10), on(200)), (1, 1));
     Ok(())
 }
 
@@ -275,5 +328,39 @@ fn a_big_flat_cell_seen_from_afar_shows_its_largest_shapes() -> Result<(), Layou
         _ => false,
     };
     assert!(list.truncated && list.items.iter().any(wide));
+
+    // Of two such cells side by side the second had no room, and was not even outlined.
+    let mut both = layout.clone();
+    let index = both.create_cell("both")?;
+    if let Some(cell) = both.cell_mut(index) {
+        for x in [0.0, 1e7] {
+            cell.place("top", Transform::shift(x, 0.0), ArraySpec::single());
+        }
+    }
+    let mut hier = Hierarchy::new(&both);
+    let list = build_display(&both, &hier, "both", &options)?;
+    let outline = |item: &DisplayItem| matches!(item, DisplayItem::CellBox(b) if b.x0 >= 5e6);
+    assert!(list.items.iter().any(outline));
+
+    // An edit in a cell that was empty is seen from above, where the cells are found by their place.
+    let mut before = layout;
+    before.create_cell("leaf")?;
+    let top = before.cell_position("top").and_then(|i| before.cell_mut(i));
+    let far = Transform::shift(-9e6, 0.0);
+    top.map(|top| top.place("leaf", far, ArraySpec::single()));
+    hier = Hierarchy::new(&before);
+    build_display(&before, &hier, "top", &options)?;
+    let mut after = before.clone();
+    let leaf = after.cell_position("leaf").and_then(|i| after.cell_mut(i));
+    let big = ShapeKind::Rect(Point { x: 0, y: 0 }, Point { x: 1_000_000, y: 9 });
+    leaf.map(|leaf| leaf.add_shape(LayerId(0), big, None));
+    hier.update(&before, &after);
+    let list = build_display(&after, &hier, "top", &options)?;
+    let edited = |item: &DisplayItem| match item {
+        DisplayItem::Polygon { points, .. } => points.iter().any(|(x, _)| *x < -7e6),
+        DisplayItem::CellBox(b) => b.x0 < -7e6,
+        DisplayItem::Text { .. } => false,
+    };
+    assert!(list.items.iter().any(edited));
     Ok(())
 }

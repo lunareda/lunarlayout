@@ -2,8 +2,10 @@
 //! Editing a placed cell where it is: opening it from the one that holds it keeps the place on screen, and
 //! what is around it stays in view.
 
+use std::sync::Arc;
+
 use egui::Rect;
-use ferrolayout::{BBox, CellRef, Step, Transform};
+use ferrolayout::{BBox, Cell, CellRef, Layout, Step, Transform};
 use ferrolayout_engine::Editor;
 use serde_json::json;
 
@@ -23,6 +25,32 @@ impl EditState {
     /// The way down to the open cell, when what is around that is to be seen.
     pub(in crate::view) fn way_in(&self) -> &[Step] {
         if self.hide_around { &[] } else { &self.trail }
+    }
+
+    /// Whether the last step of the way down leads to the cell `open`.
+    pub(in crate::view) fn is_way_to(&self, layout: &Layout, open: &str) -> bool {
+        let placed = self.trail.last().and_then(|step| step.find(layout));
+        placed.is_some_and(|(r, _)| r.cell == open)
+    }
+
+    /// Cells on the way down to `open` may have got other names.
+    pub(in crate::view) fn follow_names(&mut self, layout: &Layout, open: &str) {
+        let mut below = open.to_owned();
+        for step in self.trail.iter_mut().rev() {
+            if layout.cell(&step.cell).is_none() {
+                let above = layout.parents_of(&below).into_iter();
+                let above = above.filter_map(|i| layout.cells.get(i));
+                let places = |cell: &&Arc<Cell>| {
+                    let r = cell.cell_ref(step.id);
+                    r.is_some_and(|r| r.cell == below)
+                };
+                let mut above = above.filter(places);
+                if let (Some(cell), None) = (above.next(), above.next()) {
+                    step.cell.clone_from(&cell.name);
+                }
+            }
+            below.clone_from(&step.cell);
+        }
     }
 
     /// Another cell is open. The way back is only known after a step down or up from here.

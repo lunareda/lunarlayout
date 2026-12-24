@@ -50,6 +50,10 @@ fn the_layout_takes_the_place_of_the_cell_with_pins_joined_by_name() -> Result<(
     assert!(splice_extracted(&renamed, &pex, &map)?.contains("Xlayout y vss a vdd"));
     assert!(splice_extracted("x1 a b thing\n", &pex, &BTreeMap::new()).is_err());
 
+    // A net can be called as the cell is.
+    let net = format!("x0 inv in other2\nB1 p 0 V=v(x0.in)\n{deck}");
+    assert!(splice_extracted(&net, &pex, &BTreeMap::new()).is_ok());
+
     // The layout has no such net. Only saving or measuring it is no reason to stop.
     let inside = format!(".save v(x1.mid)\n{deck}");
     assert!(splice_extracted(&inside, &pex, &BTreeMap::new()).is_ok());

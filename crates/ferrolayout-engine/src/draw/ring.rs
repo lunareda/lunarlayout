@@ -179,5 +179,9 @@ pub(crate) fn draw(pdk: &Profile, ring: &Ring, there: &HashSet<Gds>) -> Result<B
             out.push((layer, grown(outer, by)));
         }
     }
+    // An implant or a well is wider than the active area, and may leave no hole where that does.
+    if out.iter().any(|(_, [x0, y0, x1, y1])| x0 >= x1 || y0 >= y1) {
+        return Err("there is no room inside the ring".to_owned());
+    }
     Ok(out)
 }

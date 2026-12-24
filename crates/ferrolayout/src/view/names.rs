@@ -88,11 +88,18 @@ pub fn names_at(
     out
 }
 
-/// Whether `name` is one of `wanted`, or a bit of it: `count[3]` of `count`.
+/// Whether `name` is one of `wanted`, or a bit of it: `count[3]` of `count`, but not `count[3].q[0]`.
 fn is_wanted(name: &str, wanted: &[String]) -> bool {
+    let is_bits = |rest: &str| {
+        let inside = rest.strip_prefix('[').and_then(|r| r.strip_suffix(']'));
+        inside.is_some_and(|all| {
+            let mut bits = all.split("][");
+            bits.all(|b| !b.is_empty() && b.bytes().all(|c| c.is_ascii_digit()))
+        })
+    };
     wanted.iter().any(|w| {
         name.strip_prefix(w.as_str())
-            .is_some_and(|rest| rest.is_empty() || (rest.starts_with('[') && rest.ends_with(']')))
+            .is_some_and(|rest| rest.is_empty() || is_bits(rest))
     })
 }
 
@@ -124,7 +131,12 @@ pub fn find_names(
             && is(net_name(r.extras.as_deref()).or_else(|| r.instance_name()))
             && let Some(b) = hier.ref_bbox(layout, r)
         {
-            out.push(vec![(b.x0, b.y0), (b.x1, b.y0), (b.x1, b.y1), (b.x0, b.y1)]);
+            let copies = (0..r.array.rows).flat_map(|row| (0..r.array.cols).map(move |c| (c, row)));
+            for (col, row) in copies.take(MAX_OUTLINES - out.len()) {
+                let (dx, dy) = r.array.offset(col, row);
+                let (x0, y0, x1, y1) = (b.x0 + dx, b.y0 + dy, b.x1 + dx, b.y1 + dy);
+                out.push(vec![(x0, y0), (x1, y0), (x1, y1), (x0, y1)]);
+            }
         }
     }
     out

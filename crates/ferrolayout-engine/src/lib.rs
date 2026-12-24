@@ -33,7 +33,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use ferrolayout::tech::builtin;
 use ferrolayout::{
     Cell, CellFiles, Hierarchy, ItemId, Layer, Layout, LayoutError, Profile, WriteOptions,
-    write_gds,
+    check_change, write_gds,
 };
 use serde_json::Value;
 
@@ -385,6 +385,10 @@ impl Editor {
         let label = commands::label(id, params)?;
         let mut work = self.work.clone();
         let result = commands::apply(&mut work, id, params)?;
+        let (old, new) = (&self.work.state.layout, &work.state.layout);
+        if !Arc::ptr_eq(old, new) {
+            check_change(old, new)?;
+        }
         // Dropping the old state here lets `measure` change the sizes in place.
         let before = std::mem::replace(&mut self.work, work).state;
         if !Arc::ptr_eq(&before.layout, &self.work.state.layout) {

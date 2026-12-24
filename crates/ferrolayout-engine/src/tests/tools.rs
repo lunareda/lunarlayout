@@ -276,5 +276,19 @@ fn a_guard_ring_goes_around_what_is_selected_and_keeps_its_distance() -> Result 
     assert_eq!(found["count"], 0, "{found}");
     let bad = e.execute("layout.ring.add", &json!({ "gap": -3 }));
     assert!(bad.is_err(), "it does not fit inside");
+
+    // Around something small that is off the grid of the PDK.
+    let small = json!({ "layer": "68/20", "rect": [50.003, 0.001, 50.2, 0.2] });
+    let small = e.execute("layout.shape.add", &small)?["id"].clone();
+    e.execute("layout.select.set", &json!({ "ids": [small] }))?;
+    let bad = e.execute(
+        "layout.ring.add",
+        &json!({ "kind": "well_ring", "gap": 0.1 }),
+    );
+    assert!(bad.is_err(), "its well would be inside out");
+    e.execute("layout.ring.add", &json!({}))?;
+    let ring = e.selection_box().ok_or("no ring")?;
+    let corners = [ring.x0, ring.y0, ring.x1, ring.y1];
+    assert!(corners.iter().all(|v| v.rem_euclid(5.0) == 0.0), "{ring:?}");
     Ok(())
 }

@@ -39,6 +39,7 @@ impl LayoutView<'_> {
             state.edit.go_on_placing(editor);
         }
         if let Some(editor) = self.editor {
+            state.edit.take_back(editor);
             state.edit.follow_width(editor);
             state.edit.follow_device(editor);
             state.edit.via.check(editor);
@@ -117,7 +118,7 @@ impl LayoutView<'_> {
             if state.edit.tool == EditTool::Select {
                 Self::click_select(editor, state, raw, reach, shift, double);
             } else {
-                self.click_draw(editor, state, snapped, grip, double);
+                self.click_draw(editor, state, (snapped, raw), grip, double);
             }
         }
         state.edit.drag != Some(Drag::Pan)
@@ -307,7 +308,7 @@ impl LayoutView<'_> {
         &self,
         editor: &Editor,
         state: &mut LayoutViewState,
-        at: (f64, f64),
+        (at, raw): ((f64, f64), (f64, f64)),
         grip: f64,
         double: bool,
     ) {
@@ -336,8 +337,8 @@ impl LayoutView<'_> {
                 let closes = state.edit.tool == EditTool::Polygon
                     && state.edit.draft.len() > 2
                     && state.edit.draft.first().is_some_and(|first| {
-                        let pointer = state.edit.pointer.unwrap_or(at);
-                        distance(*first, pointer) <= grip
+                        // Where the user clicked: what the angles make of it can be far off.
+                        distance(*first, raw) <= grip
                     });
                 if !closes && state.edit.draft.last() != Some(&at) {
                     state.edit.draft.push(at);
@@ -424,6 +425,15 @@ impl LayoutView<'_> {
 
     /// Make the clicked points a shape. Too few of them are dropped.
     fn finish_draft(&self, state: &mut LayoutViewState) {
+        let drawn = self.editor.map(|editor| state.edit.keep_drawn(editor));
+        let before = state.edit.pending.len();
+        self.hand_over(state);
+        if state.edit.pending.len() > before {
+            state.edit.sent = drawn;
+        }
+    }
+
+    fn hand_over(&self, state: &mut LayoutViewState) {
         if let Some(wire) = state.edit.take_wire(self.layout.dbu_um) {
             state.edit.push("layout.wire.add", wire);
             return;
@@ -525,6 +535,10 @@ impl LayoutView<'_> {
             if pressed(key) {
                 state.change_layer(editor, up);
             }
+        }
+        // With the ruler in hand, nothing on screen says that keys would change the selection.
+        if state.any_view_tool() {
+            return false;
         }
         if pressed(Key::Enter) {
             self.finish_draft(state);

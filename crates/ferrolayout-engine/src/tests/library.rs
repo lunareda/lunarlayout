@@ -352,10 +352,69 @@ fn devices_follow_a_changed_schematic_where_they_are() -> Result {
     let cells = e.layout().cells.len();
     e.execute("layout.device.set", &json!({ "id": m1, "fingers": 1 }))?;
     assert_eq!(e.layout().cells.len(), cells + 1);
-    let bad = e.execute(
-        "layout.device.add",
-        &json!({ "model": "nfet_01v8", "width": 0.1, "at": [0, 0] }),
+    for (width, why) in [(0.1, "least"), (500_000.0, "too big")] {
+        let size = json!({ "model": "nfet_01v8", "width": width, "at": [0, 0] });
+        let bad = e.execute("layout.device.add", &size);
+        assert!(bad.is_err_and(|e| e.to_string().contains(why)));
+    }
+    Ok(())
+}
+
+#[test]
+fn devices_in_rows_and_columns_and_in_groups_stay_the_devices_they_are() -> Result {
+    let mut e = Editor::blank("new", "top", Some("sky130A"))?;
+    let mut run = |id: &str, params: Value| e.execute(id, &params);
+    // A cell called like a device, of which the PDK knows nothing.
+    run("layout.cell.add", json!({ "name": "amp_w10_l2" }))?;
+    run("layout.cell.open", json!({ "name": "amp_w10_l2" }))?;
+    run(
+        "layout.shape.add",
+        json!({ "layer": "68/20", "rect": [0, 0, 1, 1] }),
+    )?;
+    run("layout.cell.open", json!({ "name": "top" }))?;
+    let netlist = |w: u32, m: u32| {
+        format!(".subckt top a y\nXM1 y a 0 0 sky130_fd_pr__nfet_01v8 w={w} l=0.15 m={m}\n.ends\n")
+    };
+    let size = |w: u32| json!({ "netlist": netlist(w, 4) });
+    let m1 = run("layout.devices.place", size(1))?["placed"][0]["id"].clone();
+    let square = json!({ "id": m1, "cols": 2, "rows": 2, "col_step": [3, 0], "row_step": [0, 5] });
+    run("layout.instance.set", square)?;
+    run(
+        "layout.instance.add",
+        json!({ "of": "amp_w10_l2", "at": [40, 0], "name": "XM1" }),
+    )?;
+    let done = run("layout.devices.update", size(3))?;
+    assert_eq!(done["skipped"], json!([]), "{done}");
+    let of = |all: &Value| all["instances"].as_array().cloned().unwrap_or_default();
+    let all = of(&run("layout.items", json!({}))?);
+    let own = all.iter().find(|i| i["id"] == m1).ok_or("no M1")?;
+    assert_eq!((&own["cols"], &own["rows"]), (&json!(2), &json!(2)));
+    let moved = [&own["col_step"], &own["row_step"]];
+    assert_eq!(moved, [&json!([3.0, 0.0]), &json!([0.0, 7.0])]);
+
+    // The short name of a resistor, as the Device tool has it.
+    let r1 = json!({ "model": "res_high_po_0p35", "length": 3, "at": [0, 40], "name": "R1" });
+    let r1 = run("layout.device.add", r1)?["id"].clone();
+    let longer = run("layout.device.set", json!({ "id": r1, "length": 7 }))?;
+    assert_eq!(longer["of"], "res_high_po_0p35_w0p35_l7");
+
+    // In a group they still are what the schematic asks for; two of a group are not one device twice.
+    let ids = json!({ "ids": [r1] });
+    let group = run("layout.cell.group", ids)?["id"].clone();
+    let netlist = |l: u32| {
+        format!(".subckt top a y\nXR1 a y 0 sky130_fd_pr__res_high_po_0p35 L={l}\n.ends\n")
+    };
+    let probe = json!({ "netlist": netlist(7) });
+    assert_eq!(run("layout.probe", probe)?["devices"]["missing"], json!([]));
+    let other = run("layout.devices.update", json!({ "netlist": netlist(9) }))?;
+    assert_eq!(
+        (&other["updated"], &other["skipped"][0]["device"]),
+        (&json!([]), &json!("XR1"))
     );
-    assert!(bad.is_err_and(|e| e.to_string().contains("least")));
+    let two = json!({ "id": group, "cols": 2, "col_step": [9, 0] });
+    run("layout.instance.set", two)?;
+    run("layout.cell.ungroup", json!({ "ids": [group] }))?;
+    let all = of(&run("layout.items", json!({}))?);
+    assert_eq!(all.iter().filter(|i| i["name"] == "R1").count(), 1);
     Ok(())
 }

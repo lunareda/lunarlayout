@@ -38,11 +38,8 @@ fn statements(text: &str) -> Vec<String> {
         if line.is_empty() || line.starts_with('*') {
             continue;
         }
-        let end = line.find([';', '$']).filter(|&at| {
-            line.get(at..)
-                .is_some_and(|c| c.starts_with(';') || c.starts_with("$ "))
-        });
-        let line = end.and_then(|at| line.get(..at)).unwrap_or(line).trim_end();
+        let end = comment_at(line).and_then(|at| line.get(..at));
+        let line = end.unwrap_or(line).trim_end();
         match (line.strip_prefix('+'), out.last_mut()) {
             (Some(more), Some(last)) => {
                 last.push(' ');
@@ -52,6 +49,27 @@ fn statements(text: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// Where the comment at the end of `line` starts. Netlists for LVS have more about a device after a `$`: its
+/// model as `$[rhigh]`, or its body as `$SUB=VSS`.
+fn comment_at(line: &str) -> Option<usize> {
+    let mut before = ' ';
+    for (at, c) in line.char_indices() {
+        if c == ';' {
+            return Some(at);
+        }
+        if c == '$' && before.is_whitespace() {
+            let rest = line.get(at + 1..).unwrap_or_default();
+            let word = rest.split_whitespace().next().unwrap_or_default();
+            let is_word = rest.starts_with(word) && !word.starts_with('=');
+            if !is_word || !(word.starts_with('[') || word.contains('=')) {
+                return Some(at);
+            }
+        }
+        before = c;
+    }
+    None
 }
 
 /// The words of a statement, with `w = 1` as the one word `w=1`.
@@ -125,7 +143,13 @@ pub fn subckts(text: &str) -> HashSet<String> {
 }
 
 /// A SPICE number with its scale letter: `640.00n`, `1.2u`, `7.1e-07`.
-fn number(text: &str) -> Option<f64> {
+#[must_use]
+pub fn number(text: &str) -> Option<f64> {
+    scaled(text).map(|(value, _)| value)
+}
+
+/// The number, and whether it has a scale letter.
+fn scaled(text: &str) -> Option<(f64, bool)> {
     let text = text
         .trim_matches(['\'', '{', '}', '"'])
         .to_ascii_lowercase();
@@ -143,26 +167,31 @@ fn number(text: &str) -> Option<f64> {
         })
         .map_or(text.len(), |(i, _)| i);
     let value: f64 = text.get(..digits)?.parse().ok()?;
-    let scale = match text.get(digits..)? {
+    let unit = text.get(digits..)?;
+    let scale = match unit {
         "" => 1.0,
         unit if unit.starts_with("meg") => 1e6,
         unit => match unit.chars().next()? {
+            'a' => 1e-18,
             'f' => 1e-15,
             'p' => 1e-12,
             'n' => 1e-9,
             'u' => 1e-6,
             'm' => 1e-3,
             'k' => 1e3,
+            'g' => 1e9,
             _ => return None,
         },
     };
-    Some(value * scale).filter(|v| v.is_finite())
+    let value = value * scale;
+    value.is_finite().then_some((value, !unit.is_empty()))
 }
 
-/// A length in micrometres. Models of some PDKs count in metres, those of others in micrometres; no
-/// device is a millimetre long.
-fn micrometres(text: &str) -> Option<f64> {
-    number(text).map(|v| if v < 1e-3 { v * 1e6 } else { v })
+/// A length in micrometres. With a scale letter it is in metres. Without one, models of some PDKs count in
+/// metres and those of others in micrometres; no device is a millimetre long.
+#[must_use]
+pub fn micrometres(text: &str) -> Option<f64> {
+    scaled(text).map(|(v, with_letter)| if with_letter || v < 1e-3 { v * 1e6 } else { v })
 }
 
 /// What a device with this model is, from the names the open PDKs give their models.
@@ -180,6 +209,11 @@ fn kind_of(letter: char, model: &str) -> Kind {
     }
     if has(&["pfet", "pmos", "pch"]) {
         return Kind::Pmos;
+    }
+    // SkyWater's are also called without what is in front of all its models.
+    let short = ["res_high_po", "res_xhigh_po", "res_generic_", "res_iso_"];
+    if short.iter().any(|s| name.starts_with(s)) {
+        return Kind::Resistor;
     }
     let resistor = [
         "__res_", "rsil", "rppd", "rhigh", "polyf_", "nplus_", "pplus_",
@@ -349,11 +383,16 @@ impl<'a> Writer<'a> {
             return Ok(());
         };
         let letter = name.chars().next().map_or(' ', |c| c.to_ascii_lowercase());
-        let plain: Vec<&String> = line
+        let mut plain: Vec<&String> = line
             .iter()
             .skip(1)
-            .take_while(|w| !w.contains('='))
+            .take_while(|w| !w.contains('=') && !w.starts_with('$'))
             .collect();
+        // The area of a bipolar transistor comes after its model.
+        while letter == 'q' && plain.len() > 4 && plain.last().is_some_and(|w| number(w).is_some())
+        {
+            plain.pop();
+        }
         let (nodes, model): (&[&String], &str) = match letter {
             'x' | 'm' | 'q' => match plain.split_last() {
                 Some((model, nodes)) => (nodes, model),
@@ -362,21 +401,31 @@ impl<'a> Writer<'a> {
             // Two nodes, and a value or a model that can be missing.
             'r' | 'c' | 'd' => {
                 let (nodes, rest) = plain.split_at_checked(2).unwrap_or((&plain, &[]));
-                (nodes, rest.last().map_or("", |m| m.as_str()))
+                let mut names = rest.iter().rev().filter(|w| number(w).is_none());
+                (nodes, names.next().map_or("", |m| m.as_str()))
             }
             _ => return Ok(()),
         };
+        let marked = line
+            .iter()
+            .find_map(|w| w.strip_prefix("$[")?.strip_suffix(']'));
+        let model = marked.unwrap_or(model);
         if self.out.parts.len() >= MAX_PARTS {
             return Err(LayoutError::LimitExceeded(format!(
                 "the netlist has more than {MAX_PARTS} devices"
             )));
         }
-        let nets: Vec<usize> = nodes.iter().map(|n| self.net_in(at, n)).collect();
+        let mut nets: Vec<usize> = nodes.iter().map(|n| self.net_in(at, n)).collect();
+        let body = line.iter().filter_map(|w| w.split_once('='));
+        let mut body = body.filter(|(key, _)| key.eq_ignore_ascii_case("$sub"));
+        if let Some((_, net)) = body.next().filter(|_| letter != 'x') {
+            nets.push(self.net_in(at, net));
+        }
         let full = format!("{}{name}", at.prefix);
         let key = model.to_ascii_lowercase();
         let inner = self.netlist.subckts.get(&key).filter(|_| letter == 'x');
         let cell = cell_key(model);
-        let whole = letter == 'x' && self.cells.contains(&cell);
+        let whole = matches!(letter, 'x' | 'q') && self.cells.contains(&cell);
         // One without contents is a cell that the netlist knows only the pins of.
         let taken_apart = |s: &&Subckt| !whole && !s.lines.is_empty() && at.depth < MAX_DEPTH;
         if let Some(subckt) = inner.filter(taken_apart) {
@@ -406,7 +455,9 @@ impl<'a> Writer<'a> {
                 *role = Role::Named(pin.to_owned());
             }
         }
-        if let Some(subckt) = inner {
+        // A device of the PDK keeps its own pins, also when the netlist has a subcircuit without contents for it.
+        let is_cell = matches!(kind, Kind::Cell(_) | Kind::Other(_));
+        if let Some(subckt) = inner.filter(|_| is_cell) {
             for (role, pin) in roles.iter_mut().zip(&subckt.pins) {
                 *role = Role::Named(pin.to_ascii_lowercase());
             }
@@ -414,6 +465,7 @@ impl<'a> Writer<'a> {
         let given = |key: &str| {
             line.iter().find_map(|w| {
                 let (k, v) = w.split_once('=')?;
+                let k = k.strip_prefix('$').unwrap_or(k);
                 k.eq_ignore_ascii_case(key).then_some(v)
             })
         };

@@ -119,6 +119,11 @@ pub trait ToolHost: Send + Sync + std::fmt::Debug {
         None
     }
 
+    /// Whether the user stopped the check. Work done here ends early then, as the tools do.
+    fn stopped(&self) -> bool {
+        false
+    }
+
     /// The absolute form of an existing path, or `None`.
     fn resolve(&self, path: &str) -> Option<String>;
 

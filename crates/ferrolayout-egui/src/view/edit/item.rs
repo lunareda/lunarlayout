@@ -3,7 +3,7 @@
 
 use egui::{ComboBox, DragValue, Grid, PopupCloseBehavior, Response, RichText, TextEdit, Ui};
 use ferrolayout::{
-    CellRef, DeviceSize, ItemId, LayerId, LayerStyle, Layout, PathEnds, Shape, ShapeKind,
+    ArraySpec, CellRef, DeviceSize, ItemId, LayerId, LayerStyle, Layout, PathEnds, Shape, ShapeKind,
 };
 use ferrolayout_engine::{Editor, shape_params};
 use serde_json::{Value, json};
@@ -17,10 +17,30 @@ use crate::chrome::ControlSink;
 /// change is one undo step.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Form {
-    /// The item, in the state of the layout the fields were filled from.
-    of: (u64, ItemId),
+    of: FormOf,
     numbers: Vec<f64>,
     text: String,
+}
+
+/// What the fields of a [`Form`] were filled from. Items of different cells have the same numbers, and
+/// the PDK decides which fields there are.
+#[derive(Debug, Clone, PartialEq)]
+struct FormOf {
+    edits: u64,
+    cell: String,
+    pdk: Option<&'static str>,
+    item: ItemId,
+}
+
+impl FormOf {
+    fn new(editor: &Editor, item: ItemId) -> Self {
+        Self {
+            edits: editor.edits(),
+            cell: editor.cell().to_owned(),
+            pdk: editor.tech().map(|t| t.name),
+            item,
+        }
+    }
 }
 
 /// Whether the user is done with a field.
@@ -126,7 +146,7 @@ fn layer_field(
 /// The fields kept from the last frame, or filled anew when the item or the layout changed.
 fn form_for(
     state: &mut LayoutViewState,
-    of: (u64, ItemId),
+    of: FormOf,
     fill: impl FnOnce() -> (Vec<f64>, String),
 ) -> Form {
     match state.edit.form.take() {
@@ -157,7 +177,7 @@ fn shape_fields(
     ui.label(RichText::new(title).strong());
     let label = label_of(editor.layout(), shape.layer, styles);
     layer_field(ui, editor, styles, state, &label);
-    let mut form = form_for(state, (editor.edits(), shape.id), || match &shape.kind {
+    let mut form = form_for(state, FormOf::new(editor, shape.id), || match &shape.kind {
         ShapeKind::Rect(a, b) => (
             vec![um(a.x), um(a.y), um(b.x) - um(a.x), um(b.y) - um(a.y)],
             String::new(),
@@ -225,7 +245,7 @@ fn shape_fields(
         if let Some(p) = params.as_object_mut() {
             p.insert("id".to_owned(), json!(shape.id.0));
         }
-        state.edit.push("layout.shape.set", params);
+        state.edit.push_first("layout.shape.set", params);
     } else {
         state.edit.form = Some(form);
     }
@@ -249,7 +269,7 @@ fn placement_fields(ui: &mut Ui, editor: &Editor, state: &mut LayoutViewState, r
     let device = editor
         .tech()
         .and_then(|pdk| DeviceSize::read(&r.cell).filter(|d| pdk.draws(&d.model)));
-    let mut form = form_for(state, (editor.edits(), r.id), || {
+    let mut form = form_for(state, FormOf::new(editor, r.id), || {
         let steps = [r.array.col_step, r.array.row_step];
         let mut numbers = vec![
             r.transform.c * dbu,
@@ -258,12 +278,20 @@ fn placement_fields(ui: &mut Ui, editor: &Editor, state: &mut LayoutViewState, r
             f64::from(r.array.rows),
         ];
         numbers.extend(steps.iter().flat_map(|s| [s.0 * dbu, s.1 * dbu]));
-        // A single cell has no steps yet; side by side is the usual first wish.
-        if r.array.count() == 1
-            && let Some(b) = editor.hierarchy().ref_bbox(editor.layout(), r)
-        {
-            numbers.truncate(4);
-            numbers.extend([b.width() * dbu, 0.0, 0.0, b.height() * dbu]);
+        // A single row or column has no step to the next one yet; side by side is the usual first wish.
+        let one = CellRef {
+            array: ArraySpec::single(),
+            ..r.clone()
+        };
+        let size = editor.hierarchy().ref_bbox(editor.layout(), &one);
+        for (count, at, step) in [
+            (r.array.cols, 4, size.map(|b| [b.width() * dbu, 0.0])),
+            (r.array.rows, 6, size.map(|b| [0.0, b.height() * dbu])),
+        ] {
+            let slots = numbers.get_mut(at..at + 2);
+            if let (1, Some(step), Some(slots)) = (count, step, slots) {
+                slots.copy_from_slice(&step);
+            }
         }
         numbers.resize(8, 0.0);
         if let Some(d) = &device {
@@ -325,9 +353,9 @@ fn placement_fields(ui: &mut Ui, editor: &Editor, state: &mut LayoutViewState, r
             }));
         });
     if let Some(params) = resized {
-        state.edit.push("layout.device.set", params);
+        state.edit.push_first("layout.device.set", params);
     } else if left && let Some(params) = new {
-        state.edit.push("layout.instance.set", params);
+        state.edit.push_first("layout.instance.set", params);
     } else {
         state.edit.form = Some(form);
     }

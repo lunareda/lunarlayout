@@ -7,7 +7,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{cards, key};
+use super::deck_netlist::strip_prefix_ci;
+use super::{cards, key, nets_and_cell};
 
 /// `spice` with the global nets of the cells below `top` as pins, or as it is when there are none.
 pub(super) fn as_pins(spice: &str, top: &str) -> String {
@@ -79,19 +80,27 @@ pub(super) fn kept_apart(spice: &str, layout: &str, top: &str) -> Vec<(String, V
     let globals = global_nets(&spice);
     let cells = Cell::all(&spice);
     let layout = Cell::all(&cards(layout));
-    let in_layout =
-        |net: &String| (layout.values()).any(|c| c.pins.contains(net) || c.nets.contains_key(net));
+    // One net in all of the layout: it goes from cell to cell, or is in the top. A name inside of a cell can
+    // be used in another one for something else, as `net1` often is.
+    let placed: BTreeSet<&String> = layout.values().flat_map(|c| &c.places).collect();
+    let in_layout = |net: &String| {
+        let mut all = layout.iter();
+        all.any(|(name, c)| {
+            c.pins.contains(net) || (!placed.contains(name) && c.nets.contains_key(net))
+        })
+    };
 
-    // Each cell in use, and how often it is placed.
+    // Each cell in use, and how often it is there in all. Twice says as much as more often, so no cell is
+    // looked into a third time.
     let mut used = BTreeMap::from([(key(top), 1_usize)]);
     let mut open = vec![key(top)];
-    while let Some(cell) = open.pop().and_then(|name| cells.get(&name)) {
-        for name in &cell.places {
+    while let Some(name) = open.pop() {
+        for name in cells.get(&name).into_iter().flat_map(|c| &c.places) {
             let count = used.entry(name.clone()).or_default();
-            if *count == 0 {
+            if *count < 2 {
+                *count += 1;
                 open.push(name.clone());
             }
-            *count += 1;
         }
     }
     let mut found: BTreeMap<&String, (usize, &str, Vec<String>)> = BTreeMap::new();
@@ -153,8 +162,10 @@ impl Cell {
             {
                 let (nets, places) = nets_and_cell(&words);
                 cell.places.extend(places.map(key));
-                cell.nets
-                    .extend(nets.iter().map(|n| (key(n), (*n).to_owned())));
+                // `R1 a b 10k $SUB=VDD` has a third net.
+                let substrate = words.iter().filter_map(|w| strip_prefix_ci(w, "$SUB="));
+                let nets = words.iter().skip(1).take(nets).copied().chain(substrate);
+                cell.nets.extend(nets.map(|n| (key(n), n.to_owned())));
             }
         }
         cells
@@ -163,28 +174,4 @@ impl Cell {
 
 fn is_global(word: &str) -> bool {
     word.eq_ignore_ascii_case(".global")
-}
-
-/// The nets of a part, and the cell it places when it is an `X`.
-///
-/// The last word before the parameters is the cell, model or value, which a part with two pins can do
-/// without, as in `R1 a b R=1k`. CDL writes a `/` between the nets and the cell.
-fn nets_and_cell<'a, 'w>(words: &'w [&'a str]) -> (&'w [&'a str], Option<&'a str>) {
-    let is_cell = words.first().is_some_and(|w| w.starts_with(['X', 'x']));
-    let rest = words.get(1..).unwrap_or_default();
-    let plain = rest
-        .iter()
-        .take_while(|w| !w.contains('=') && !w.starts_with('$') && **w != "/")
-        .count();
-    let last = plain.saturating_sub(1);
-    let nets = match rest.get(plain) {
-        Some(&"/") => plain,
-        _ if is_cell => last,
-        _ => last.max(2).min(plain),
-    };
-    let cell = rest.iter().skip(nets).find(|w| **w != "/").copied();
-    (
-        rest.get(..nets).unwrap_or_default(),
-        cell.filter(|_| is_cell),
-    )
 }

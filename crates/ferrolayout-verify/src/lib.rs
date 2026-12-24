@@ -34,7 +34,7 @@ use tools::{lvsdb, magic};
 
 pub use choose::{OpenedLayout, PdkChoice, open_layout, with_pdk};
 pub use drc::{DrcOptions, DrcReport, DrcRule, DrcStatus, run_klayout_drc, run_magic_drc};
-pub use files::{LayoutSource, load_layout};
+pub use files::{LayoutSource, load_layout, load_layout_with};
 pub use host::{
     DEFAULT_TIMEOUT_MS, FileStamp, MAX_TIMEOUT_MS, RUN_DIR, Tool, ToolHost, ToolOutput, ToolRequest,
 };

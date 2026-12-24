@@ -120,7 +120,8 @@ impl Probe {
 
     /// Put both sides together.
     #[must_use]
-    pub fn join(schematic: &Circuit, drawn: Drawn) -> Self {
+    pub fn join(schematic: &Circuit, mut drawn: Drawn) -> Self {
+        drawn.keep_names(schematic);
         let (a, a_nets) = reduce(schematic);
         let (b, b_nets) = reduce(&drawn.circuit);
         let pairs = pair(&a, &b);

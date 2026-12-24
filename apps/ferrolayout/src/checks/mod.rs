@@ -19,12 +19,15 @@ use ferrolayout::PlacedMarkers;
 use ferrolayout_egui::DifferencePlace;
 use ferrolayout_engine::Editor;
 use ferrolayout_verify::{
-    Difference, DifferenceKind, DrcReport, LvsReport, NativeToolHost, PexReport, SystemLookup,
-    Tool, ToolLookup, VerifyError, pdk::installed_pdks,
+    Difference, DifferenceKind, DrcReport, FileStamp, LvsReport, NativeToolHost, PexReport,
+    SystemLookup, Tool, ToolLookup, VerifyError, pdk::installed_pdks,
 };
 
 use crate::document::Document;
 use run::{Check, Done, Report, Settings, Subject};
+
+/// How often the netlist's file is looked at.
+const LOOK: Duration = Duration::from_secs(1);
 
 /// Which layout, and which state of it, a result is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,10 +45,30 @@ impl State {
     }
 }
 
+/// The schematic's side of an LVS: its file, what that looked like, and the circuit in it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Netlist {
+    file: String,
+    stamp: Option<FileStamp>,
+    circuit: String,
+}
+
+impl Netlist {
+    fn of(settings: &Settings) -> Self {
+        Self {
+            file: settings.netlist.trim().to_owned(),
+            stamp: FileStamp::of(Path::new(settings.netlist.trim())),
+            circuit: settings.netlist_cell.trim().to_owned(),
+        }
+    }
+}
+
 struct Found<R> {
     report: R,
     pdk: String,
     of: State,
+    /// What the layout was compared with, for LVS.
+    netlist: Netlist,
 }
 
 struct Drc {
@@ -58,6 +81,7 @@ struct Running {
     check: Check,
     cell: String,
     of: State,
+    netlist: Netlist,
     stop: Arc<AtomicBool>,
     since: Instant,
     answer: Receiver<Result<Done, VerifyError>>,
@@ -108,6 +132,8 @@ pub struct Checks {
     pex: Option<Found<PexReport>>,
     /// Why the last run gave no report.
     failure: Option<(Check, String)>,
+    /// The netlist that is chosen, as it was on disk when it was last looked at.
+    netlist: Option<(Instant, Netlist)>,
     /// The rule whose violations are listed; all when `None`.
     rule: Option<String>,
 }
@@ -175,6 +201,7 @@ impl Checks {
             check: settings.check,
             cell: cell.clone(),
             of: State::of(editor),
+            netlist: Netlist::of(&self.settings),
             stop,
             since: Instant::now(),
             answer,
@@ -202,6 +229,17 @@ impl Checks {
             self.tools = Some(tools);
             self.looking = None;
         }
+        if self.open && self.lvs.is_some() {
+            let old = |(at, n): &(Instant, Netlist)| {
+                at.elapsed() >= LOOK
+                    || n.file != self.settings.netlist.trim()
+                    || n.circuit != self.settings.netlist_cell.trim()
+            };
+            if self.netlist.as_ref().is_none_or(old) {
+                self.netlist = Some((Instant::now(), Netlist::of(&self.settings)));
+            }
+            ctx.request_repaint_after(LOOK);
+        }
         let run = self.running.as_ref()?;
         let answer = match run.answer.try_recv() {
             Ok(answer) => answer,
@@ -214,15 +252,29 @@ impl Checks {
                 "the check ended without an answer".to_owned(),
             )),
         };
-        let (check, of) = (run.check, run.of);
+        let (check, of, netlist) = (run.check, run.of, run.netlist.clone());
         self.running = None;
         match answer {
             Err(e) => self.failure = Some((check, e.to_string())),
             Ok(done) => {
                 let pdk = done.pdk;
                 match done.report {
-                    Report::Lvs(report) => self.lvs = Some(Found { report, pdk, of }),
-                    Report::Extraction(report) => self.pex = Some(Found { report, pdk, of }),
+                    Report::Lvs(report) => {
+                        self.lvs = Some(Found {
+                            report,
+                            pdk,
+                            of,
+                            netlist,
+                        });
+                    }
+                    Report::Extraction(report) => {
+                        self.pex = Some(Found {
+                            report,
+                            pdk,
+                            of,
+                            netlist,
+                        });
+                    }
                     Report::Drc(report) => {
                         if let Some(doc) = doc {
                             doc.markers.clone_from(&done.places.shapes);
@@ -230,7 +282,12 @@ impl Checks {
                         }
                         self.rule = None;
                         self.drc = Some(Drc {
-                            found: Found { report, pdk, of },
+                            found: Found {
+                                report,
+                                pdk,
+                                of,
+                                netlist,
+                            },
                             cell: done.cell,
                             places: done.places,
                         });

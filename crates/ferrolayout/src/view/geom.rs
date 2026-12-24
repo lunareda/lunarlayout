@@ -81,12 +81,25 @@ pub(crate) fn polygons_touch(a: &[Pt], b: &[Pt]) -> bool {
     if a.len() > MAX_EXACT_POINTS || b.len() > MAX_EXACT_POINTS {
         return true;
     }
-    if edges(a).any(|(p, q)| edges(b).any(|(r, s)| segments_meet(p, q, r, s))) {
+    if edges_meet(a, b) {
         return true;
     }
     // No edges meet: one is wholly inside the other, or they are apart.
     a.first().is_some_and(|&p| point_in_polygon(p, b))
         || b.first().is_some_and(|&p| point_in_polygon(p, a))
+}
+
+/// Whether an edge of one meets an edge of the other.
+fn edges_meet(a: &[Pt], b: &[Pt]) -> bool {
+    edges(a).any(|(p, q)| edges(b).any(|(r, s)| segments_meet(p, q, r, s)))
+}
+
+/// Whether `inner` lies in `outer` and clear of its edge.
+pub(crate) fn is_clear_inside(inner: &[Pt], outer: &[Pt]) -> bool {
+    inner.len() <= MAX_EXACT_POINTS
+        && outer.len() <= MAX_EXACT_POINTS
+        && inner.first().is_some_and(|&p| point_in_polygon(p, outer))
+        && !edges_meet(inner, outer)
 }
 
 /// Where the segment `a b` is inside `poly`, as sorted, merged parameter spans `(t0, t1)` with

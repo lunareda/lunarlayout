@@ -3,4 +3,4 @@ mod gds;
 #[cfg(test)]
 mod tests;
 
-pub use gds::{WriteOptions, gzip, write_gds};
+pub use gds::{WriteOptions, check_change, gzip, write_gds};

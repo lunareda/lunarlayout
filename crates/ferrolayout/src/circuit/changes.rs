@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use super::extract::Drawn;
+use super::flat::Placed;
 use super::pair::name_key;
 use super::spice::cell_key;
 use super::{Circuit, Kind, Part};
@@ -93,8 +94,8 @@ fn differs(
 /// The devices that differ, and the names of placements that the schematic has no device for.
 pub(super) fn find(schematic: &Circuit, drawn: &Drawn) -> (Vec<Changed>, Vec<String>) {
     let mut placed: HashMap<String, Vec<&str>> = HashMap::new();
-    for (name, cell) in &drawn.placed {
-        placed.entry(name_key(name)).or_default().push(cell);
+    for p in &drawn.placed {
+        placed.entry(name_key(&p.name)).or_default().push(&p.cell);
     }
     let mut parts: HashMap<String, Vec<&Part>> = HashMap::new();
     for part in &drawn.circuit.parts {
@@ -140,7 +141,7 @@ pub(super) fn find(schematic: &Circuit, drawn: &Drawn) -> (Vec<Changed>, Vec<Str
         wanted.insert(key);
     }
     let mut extra: Vec<String> = Vec::new();
-    for (name, _) in &drawn.placed {
+    for Placed { name, .. } in drawn.placed.iter().filter(|p| !p.inner) {
         if !wanted.contains(&name_key(name)) && !extra.contains(name) {
             extra.push(name.clone());
         }

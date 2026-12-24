@@ -174,6 +174,8 @@ struct Placing {
     command: &'static str,
     /// What the command gets.
     params: Value,
+    /// The cell they were asked for.
+    cell: String,
     /// Cells still waited for, once it is known which.
     cells: Option<Vec<(String, String)>>,
 }
@@ -308,6 +310,7 @@ impl EditState {
         library.placing = Some(Placing {
             command,
             params,
+            cell: editor.cell().to_owned(),
             cells: None,
         });
         self.go_on_placing(editor);
@@ -324,6 +327,14 @@ impl EditState {
         let Some(placing) = &mut library.placing else {
             return;
         };
+        if placing.cell != editor.cell() {
+            self.notice = Some(format!(
+                "The devices for {} were not placed, as another cell was opened",
+                placing.cell
+            ));
+            library.placing = None;
+            return;
+        }
         if placing.cells.is_none() {
             let text = |key: &str| placing.params.get(key).and_then(Value::as_str);
             let needed = match &library.libraries {

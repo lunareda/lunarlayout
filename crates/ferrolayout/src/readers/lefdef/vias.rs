@@ -18,10 +18,26 @@ pub(super) struct Via {
 }
 
 impl Via {
-    /// The metal on the other side of this via from `layer`.
-    pub fn other_side(&self, layer: &str, is_metal: impl Fn(&str) -> bool) -> Option<&str> {
+    /// The metal on the other side of this via from `layer`. Without `is_metal`, as no LEF file told which
+    /// layers those are, the cut is the layer with the smallest shapes.
+    pub fn other_side(&self, layer: &str, is_metal: Option<&dyn Fn(&str) -> bool>) -> Option<&str> {
+        let area = |shape: &&Drawn| {
+            let least = |v: &dyn Fn(&(f64, f64)) -> f64| {
+                shape.points.iter().map(v).fold(f64::INFINITY, f64::min)
+            };
+            let (x0, y0) = (least(&|p| p.0), least(&|p| p.1));
+            let (x1, y1) = (-least(&|p| -p.0), -least(&|p| -p.1));
+            (x1 - x0) * (y1 - y0)
+        };
+        let cut = self
+            .shapes
+            .iter()
+            .min_by(|a, b| area(a).total_cmp(&area(b)));
+        let cut = cut.map(|shape| shape.layer.as_str());
         let mut names = self.shapes.iter().map(|shape| shape.layer.as_str());
-        names.find(|name| *name != layer && is_metal(name))
+        names.find(|name| {
+            *name != layer && is_metal.map_or(Some(*name) != cut, |is_metal| is_metal(name))
+        })
     }
 }
 
