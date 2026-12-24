@@ -3,9 +3,9 @@
 ## Active focus
 The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-plan.md),
 [ADR 0001](./adr/0001-layout-editor.md). All slices are done, and so are the ten features of its second part, tagged
-`v0.4.0`. FerroSchem is pinned to `v0.4.1`.
+`v0.4.0`. FerroSchem is pinned to `v0.4.2`.
 
-## LEF and DEF, and large blocks (2026-12-24, branch `feat/lef-def`, not tagged)
+## `v0.4.2`: LEF and DEF, and large blocks (2026-12-24)
 For the digital design work in FerroSchem (its `plan/digital-plan.md`, target 6).
 - **Reading LEF and DEF** (`crates/ferrolayout/src/readers/lefdef/`): `.def` shows a placed and routed block, `.lef` the cells
   and vias it describes. `load_layout` finds the LEF files beside the block and in the installed PDKs. Layers get the PDK's
