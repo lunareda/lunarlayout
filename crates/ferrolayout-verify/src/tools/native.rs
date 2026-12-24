@@ -5,13 +5,14 @@
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
 use std::path::{Component, Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::VerifyError;
+use crate::group::Group;
 use crate::host::{
     FileStamp, LOG_CUT, MAX_TIMEOUT_MS, RUN_DIR, Tool, ToolHost, ToolOutput, ToolRequest,
 };
@@ -157,7 +158,7 @@ impl ToolHost for NativeToolHost {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        own_group(&mut cmd);
+        Group::prepare(&mut cmd);
         hide_console(&mut cmd);
 
         let started = Instant::now();
@@ -168,20 +169,21 @@ impl ToolHost for NativeToolHost {
                 VerifyError::Failed(format!("cannot start `{}`: {e}", binary.display()))
             }
         })?;
+        let group = Group::of(&child);
         // Both pipes are read all the time: a tool that fills an unread pipe stops and waits forever.
         let out = child.stdout.take().map(|p| thread::spawn(|| read_log(p)));
         let err = child.stderr.take().map(|p| thread::spawn(|| read_log(p)));
         let limit = Duration::from_millis(request.timeout_ms.clamp(1000, MAX_TIMEOUT_MS));
         let status = loop {
             if self.stopped() {
-                stop(&mut child);
+                group.stop(&mut child);
                 return Err(VerifyError::Stopped(request.tool.label().to_owned()));
             }
             match child.try_wait() {
                 Ok(Some(status)) => break status,
                 Ok(None) if started.elapsed() < limit => thread::sleep(Duration::from_millis(15)),
                 other => {
-                    stop(&mut child);
+                    group.stop(&mut child);
                     return Err(match other {
                         Err(e) => VerifyError::Failed(format!("lost contact with the tool: {e}")),
                         _ => VerifyError::Timeout {
@@ -340,31 +342,6 @@ fn hide_console(cmd: &mut Command) {
 #[cfg(not(windows))]
 fn hide_console(_cmd: &mut Command) {}
 
-/// Magic and Netgen are shell scripts that start the real program. With a process group of their
-/// own, both can be stopped together.
-#[cfg(unix)]
-fn own_group(cmd: &mut Command) {
-    use std::os::unix::process::CommandExt as _;
-    cmd.process_group(0);
-}
-
-#[cfg(not(unix))]
-fn own_group(_cmd: &mut Command) {}
-
-fn stop(child: &mut Child) {
-    #[cfg(unix)]
-    {
-        // The child leads its group, so its id is the group's; `-id` addresses the whole group.
-        let _ = Command::new("kill")
-            .args(["-KILL", "--", &format!("-{}", child.id())])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
 /// A folder for one run, removed when the value is dropped, also after an error.
 struct RunDir(PathBuf);
 
@@ -410,7 +387,13 @@ impl RunDir {
 
 impl Drop for RunDir {
     fn drop(&mut self) {
-        // Links are removed as links; what they point to stays.
-        let _ = fs::remove_dir_all(&self.0);
+        // Links are removed as links; what they point to stays. Windows keeps the files of a program
+        // that was just stopped for a moment.
+        for _ in 0..20 {
+            if fs::remove_dir_all(&self.0).is_ok() || !self.0.exists() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
     }
 }

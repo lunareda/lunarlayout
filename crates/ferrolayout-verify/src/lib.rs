@@ -25,6 +25,8 @@ mod tools;
 
 pub use checks::{drc, lvs, pex};
 pub use inputs::{choose, files, library, pdk};
+#[cfg(not(target_arch = "wasm32"))]
+use tools::group;
 pub use tools::{host, netgen};
 #[cfg(not(target_arch = "wasm32"))]
 pub use tools::{lookup, native};
@@ -57,7 +59,7 @@ pub enum VerifyError {
     Layout(#[from] ferrolayout::LayoutError),
     #[error("{0}")]
     ToolMissing(String),
-    #[error("{tool} was stopped after {seconds} s")]
+    #[error("{tool} reached the time limit of {seconds} s and was stopped")]
     Timeout { tool: String, seconds: u64 },
     /// Someone asked for the run to end; the payload names the tool.
     #[error("{0} was stopped before it finished")]

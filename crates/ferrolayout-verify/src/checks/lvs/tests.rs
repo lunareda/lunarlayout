@@ -85,3 +85,17 @@ fn global_nets_become_pins_of_the_cells_below_the_top() {
     let flat = "* a comment\n.subckt inv a y\nM1 y a 0 0 nfet\n.ends\n.GLOBAL VDD\n";
     assert_eq!(globals::as_pins(flat, "inv"), flat);
 }
+
+/// A ring of cells whose supply only the testbench makes global was a mismatch with no reason given.
+#[test]
+fn a_supply_that_only_the_testbench_joins_is_named() {
+    let inv = ".subckt inv a y\nXC1 a VDD y nand\nXC2 n1 VDD y nand\n.ends\n";
+    let ring = format!(".subckt ring a\nX1 a b inv\nX2 b a inv\n.ends\n{inv}");
+    let layout = ".subckt ring a VDD\nX0 a vdd b nand\nX1 b VDD a nand\n.ends\n";
+    let apart = globals::kept_apart(&ring, layout, "RING");
+    assert_eq!(apart, [("VDD".to_owned(), vec!["inv".to_owned()])]);
+    // Global, or in one place only: nothing to say.
+    let joined = format!("{ring}.GLOBAL VDD\n");
+    assert!(globals::kept_apart(&joined, layout, "ring").is_empty());
+    assert!(globals::kept_apart(&ring, layout, "inv").is_empty());
+}

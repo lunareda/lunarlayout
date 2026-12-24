@@ -114,6 +114,7 @@ pub fn run_klayout_lvs(
     request.outputs = vec![REPORT.to_owned(), LAYOUT_NETLIST.to_owned()];
     let out = host.run(&request)?;
     judge(&mut report, &out, &netlist, &options.black_boxes);
+    report.explain_nets_kept_apart(&schematic);
     Ok(report)
 }
 

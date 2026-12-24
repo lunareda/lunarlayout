@@ -3,9 +3,9 @@
 ## Active focus
 The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-plan.md),
 [ADR 0001](./adr/0001-layout-editor.md). All slices are done, and so are the ten features of its second part, tagged
-`v0.4.0`. FerroSchem is pinned to that tag.
+`v0.4.0`. FerroSchem is pinned to `v0.4.1`.
 
-## Not tagged yet: Windows, and circuits drawn end to end (2026-12-23)
+## `v0.4.1`: Windows, and circuits drawn end to end (2026-12-24)
 Cells of the five FerroSchem examples were placed and wired by script on Windows 11, then taken through DRC, LVS and
 extraction on sky130A.
 - **Windows:** paths without the `\\?\` prefix, `klayout_app.exe`, no console windows, junctions where links are refused.
@@ -15,6 +15,10 @@ extraction on sky130A.
 - **Placing devices:** a transistor taller than 15 um gets body contacts on both sides (latch-up rules LU.2 and LU.3).
 - **Extraction:** a cell that another cell of the file places can be extracted by itself. A testbench that reads a net
   inside the cell gets a message that names it; ngspice only said "singular matrix".
+- **Stopping a tool** ends every program it started on Windows too (a job, `tools/group.rs`); Magic went on for hours
+  after its time limit. The message names the time limit.
+- **LVS mismatch:** a note names a supply that is one net in the layout but one in each cell of the schematic, as when
+  only the testbench makes it global.
 - **Editor:** the filter of a layer list starts empty each time the list opens.
 - *Known limits:* a label on a SKY130 metal itself (68/20) is no pin for Magic; it has to be on the pin layer (68/16).
   Magic reports `rpm.1` on single 0.35 um high-resistance poly resistors, also on its own; KLayout finds

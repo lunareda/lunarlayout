@@ -12,14 +12,8 @@ use super::{cards, key};
 /// `spice` with the global nets of the cells below `top` as pins, or as it is when there are none.
 pub(super) fn as_pins(spice: &str, top: &str) -> String {
     let cards = cards(spice);
-    let mut globals = BTreeSet::from(["0".to_owned()]);
-    for card in &cards {
-        let mut words = card.split_whitespace();
-        if words.next().is_some_and(is_global) {
-            globals.extend(words.map(key));
-        }
-    }
-    let cells = Cell::all(&cards, &globals);
+    let globals = global_nets(&cards);
+    let cells = Cell::all(&cards);
     let mut pins: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     // A cell needs the nets of the cells inside it too, however deep those are.
     loop {
@@ -29,7 +23,12 @@ pub(super) fn as_pins(spice: &str, top: &str) -> String {
             let needs: BTreeSet<&str> = inside
                 .flatten()
                 .copied()
-                .chain(cell.uses.iter().map(String::as_str))
+                .chain(
+                    cell.nets
+                        .keys()
+                        .map(String::as_str)
+                        .filter(|n| globals.contains(*n)),
+                )
                 .filter(|net| !cell.pins.contains(*net))
                 .collect();
             if !needs.is_empty() && pins.get(name.as_str()) != Some(&needs) {
@@ -71,17 +70,72 @@ pub(super) fn as_pins(spice: &str, top: &str) -> String {
     out
 }
 
+/// Nets that are one net in `layout` but one of its own in several cells of `spice`, with the cells.
+///
+/// So it is with a supply that parts name in a property: only the supply symbol of a testbench makes it
+/// global, and a schematic that is compared without its testbench has none.
+pub(super) fn kept_apart(spice: &str, layout: &str, top: &str) -> Vec<(String, Vec<String>)> {
+    let spice = cards(spice);
+    let globals = global_nets(&spice);
+    let cells = Cell::all(&spice);
+    let layout = Cell::all(&cards(layout));
+    let in_layout =
+        |net: &String| (layout.values()).any(|c| c.pins.contains(net) || c.nets.contains_key(net));
+
+    // Each cell in use, and how often it is placed.
+    let mut used = BTreeMap::from([(key(top), 1_usize)]);
+    let mut open = vec![key(top)];
+    while let Some(cell) = open.pop().and_then(|name| cells.get(&name)) {
+        for name in &cell.places {
+            let count = used.entry(name.clone()).or_default();
+            if *count == 0 {
+                open.push(name.clone());
+            }
+            *count += 1;
+        }
+    }
+    let mut found: BTreeMap<&String, (usize, &str, Vec<String>)> = BTreeMap::new();
+    for (name, count) in &used {
+        let Some(cell) = cells.get(name) else {
+            continue;
+        };
+        for (net, written) in &cell.nets {
+            if !cell.pins.contains(net) && !globals.contains(net) && in_layout(net) {
+                let entry = found.entry(net).or_insert((0, written, Vec::new()));
+                entry.0 += count;
+                entry.2.push(name.clone());
+            }
+        }
+    }
+    let several = found.into_values().filter(|(count, ..)| *count > 1);
+    several
+        .map(|(_, net, cells)| (net.to_owned(), cells))
+        .collect()
+}
+
+/// `0`, and what `.GLOBAL` names.
+fn global_nets(cards: &[String]) -> BTreeSet<String> {
+    let mut globals = BTreeSet::from(["0".to_owned()]);
+    for card in cards {
+        let mut words = card.split_whitespace();
+        if words.next().is_some_and(is_global) {
+            globals.extend(words.map(key));
+        }
+    }
+    globals
+}
+
 #[derive(Default)]
 struct Cell {
     pins: BTreeSet<String>,
-    /// Global nets on its parts.
-    uses: BTreeSet<String>,
-    /// Cells inside it.
-    places: BTreeSet<String>,
+    /// The nets on its parts, and how they are written.
+    nets: BTreeMap<String, String>,
+    /// The cell of every part that is one.
+    places: Vec<String>,
 }
 
 impl Cell {
-    fn all(cards: &[String], globals: &BTreeSet<String>) -> BTreeMap<String, Self> {
+    fn all(cards: &[String]) -> BTreeMap<String, Self> {
         let mut cells: BTreeMap<String, Self> = BTreeMap::new();
         let mut open = None;
         for card in cards {
@@ -99,8 +153,8 @@ impl Cell {
             {
                 let (nets, places) = nets_and_cell(&words);
                 cell.places.extend(places.map(key));
-                let nets = nets.iter().map(|n| key(n));
-                cell.uses.extend(nets.filter(|n| globals.contains(n)));
+                cell.nets
+                    .extend(nets.iter().map(|n| (key(n), (*n).to_owned())));
             }
         }
         cells

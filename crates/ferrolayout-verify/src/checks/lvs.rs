@@ -114,6 +114,26 @@ impl LvsReport {
     }
 }
 
+impl LvsReport {
+    /// Say so when a mismatch can come from a supply that only the testbench makes global.
+    fn explain_nets_kept_apart(&mut self, schematic: &SchematicNetlist<'_>) {
+        if self.status != LvsStatus::Mismatch {
+            return;
+        }
+        let apart = globals::kept_apart(schematic.spice, &self.layout_netlist, schematic.cell);
+        for (net, cells) in apart {
+            self.notes.push(format!(
+                "`{net}` is one net in the layout, but the schematic has a separate one in each `{}`, \
+                 where it is neither a pin nor global. If it is a supply that the testbench makes \
+                 global, compare from there: open the testbench and go down into `{cell}`, or name \
+                 the testbench and add --schematic-cell {cell} on the command line",
+                cells.join("`, `"),
+                cell = schematic.cell
+            ));
+        }
+    }
+}
+
 impl SchematicNetlist<'_> {
     /// Its text, when it holds the cell to compare.
     fn checked(&self) -> Result<String, VerifyError> {
@@ -215,6 +235,7 @@ pub fn run_lvs(
     if !report.problems.is_empty() && report.status == LvsStatus::Match {
         report.status = LvsStatus::Incomplete;
     }
+    report.explain_nets_kept_apart(&schematic);
     Ok(report)
 }
 
