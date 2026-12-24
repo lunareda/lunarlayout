@@ -51,6 +51,9 @@ fn around(outlines: &[Vec<[f64; 2]>]) -> Option<[f64; 4]> {
     })
 }
 
+/// The least width of a wire found by its name, in pixels.
+const MIN_FOUND_PX: f32 = 2.5;
+
 impl LayoutViewState {
     /// Mark `outlines`, in micrometres of the top cell shown, and zoom to them: what the host found by its
     /// name. They stay until Esc or until something else is shown. `false` when there are none.
@@ -127,7 +130,28 @@ impl LayoutView<'_> {
     }
 
     pub(super) fn paint_found(&self, painter: &egui::Painter, rect: Rect, state: &LayoutViewState) {
-        self.paint_outlines(painter, rect, state, &state.found, true);
+        if state.found.is_empty() {
+            return;
+        }
+        // A wire is a pixel wide among thousands of others, so those step back.
+        painter.rect_filled(rect, 0.0, self.style.background.gamma_multiply(0.7));
+        let per_um = 1.0 / self.layout.dbu_um;
+        for outline in &state.found {
+            let to = |&[x, y]: &[f64; 2]| state.to_screen(rect, (x * per_um, y * per_um));
+            let points: Vec<Pos2> = outline.iter().map(to).collect();
+            let bounds = Rect::from_points(&points);
+            if !rect.intersects(bounds) {
+                continue;
+            }
+            if points.len() == 4 {
+                let size = bounds.size().max(egui::Vec2::splat(MIN_FOUND_PX));
+                let wire = Rect::from_center_size(bounds.center(), size);
+                painter.rect_filled(wire, 0.0, self.style.marker);
+            } else {
+                let stroke = Stroke::new(MIN_FOUND_PX, self.style.marker);
+                painter.add(Shape::closed_line(points, stroke));
+            }
+        }
     }
 
     fn paint_outlines(

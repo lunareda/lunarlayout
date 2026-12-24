@@ -355,9 +355,11 @@ impl LayoutViewState {
         let pending = (self.pending_um.take(), self.pending_cell.take());
         // The host drops these with the results they are from.
         let differences = std::mem::take(&mut self.differences);
+        let found = std::mem::take(&mut self.found);
         self.reset();
         (self.pending_um, self.pending_cell) = pending;
         self.differences = differences;
+        self.found = found;
     }
 
     /// Show another cell of the same layout, where it was left or as a whole. Hidden layers, the

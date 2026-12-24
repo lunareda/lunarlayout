@@ -239,6 +239,21 @@ fn errors_are_marked_while_drawing_until_they_are_gone() -> Result {
     Ok(())
 }
 
+/// Wires that a host found by name are still marked once a layout that just opened is drawn.
+#[test]
+fn wires_found_by_name_stay_marked_in_a_layout_that_opens() -> Result {
+    let mut s = Screen::new()?;
+    s.view = LayoutViewState::new();
+    assert!(!s.view.show_found(vec![]));
+    let wire = vec![[2.0, 1.0], [3.0, 1.0], [3.0, 2.0], [2.0, 2.0]];
+    assert!(s.view.show_found(vec![wire]));
+    s.frame(vec![])?;
+    assert!(s.view.has_escape_work(), "they were forgotten");
+    s.view.cancel_interaction();
+    assert!(!s.view.has_escape_work());
+    Ok(())
+}
+
 /// Looking at a layout and changing it are two ways to use one view.
 #[test]
 fn the_view_stays_when_the_tools_are_put_away() -> Result {

@@ -144,7 +144,8 @@ impl<'a> LayoutView<'a> {
                 };
             }
             state.fit_to(grown, rect, 1.0);
-            state.highlight = Some(place);
+            // What was found by name marks itself.
+            state.highlight = state.found.is_empty().then_some(place);
         }
         state.note_size(rect);
         self.follow_input(ui, &response, rect, state);
