@@ -166,6 +166,13 @@ fn placed_cells_are_told_apart_by_their_names() -> Result {
         all,
         ["X1.XM1", "X1.XM2", "X2.XM1", "X2.XM2", "X3.XM1", "X3.XM2"]
     );
+    // One that has only pins in the netlist is a cell that is not there yet.
+    let hollow = spice::read(
+        ".subckt top A\nXU1 A block\n.ends\n.subckt block clk\n.ends\n",
+        None,
+        &HashSet::new(),
+    )?;
+    assert_eq!(hollow.parts.len(), 1);
     Ok(())
 }
 

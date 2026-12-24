@@ -377,7 +377,9 @@ impl<'a> Writer<'a> {
         let inner = self.netlist.subckts.get(&key).filter(|_| letter == 'x');
         let cell = cell_key(model);
         let whole = letter == 'x' && self.cells.contains(&cell);
-        if let Some(subckt) = inner.filter(|_| !whole && at.depth < MAX_DEPTH) {
+        // One without contents is a cell that the netlist knows only the pins of.
+        let taken_apart = |s: &&Subckt| !whole && !s.lines.is_empty() && at.depth < MAX_DEPTH;
+        if let Some(subckt) = inner.filter(taken_apart) {
             let pins = subckt
                 .pins
                 .iter()
@@ -404,7 +406,7 @@ impl<'a> Writer<'a> {
                 *role = Role::Named(pin.to_owned());
             }
         }
-        if let Some(subckt) = inner.filter(|_| whole) {
+        if let Some(subckt) = inner {
             for (role, pin) in roles.iter_mut().zip(&subckt.pins) {
                 *role = Role::Named(pin.to_ascii_lowercase());
             }

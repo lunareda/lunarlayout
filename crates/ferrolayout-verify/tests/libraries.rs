@@ -92,6 +92,11 @@ fn libraries_of_the_pdk_are_found_by_name_and_read_once() -> Result {
         (format!("{refs}/bad/gds/bad.gds"), b"not a layout".to_vec()),
         (format!("{refs}/ml/mag/ml.mag"), Vec::new()),
         ("/work/sram.gds".to_owned(), gds(&["sram"])?),
+        (
+            "/work/layout/adder/adder.gds".to_owned(),
+            using("adder", "pad")?,
+        ),
+        ("/work/layout/notes/notes.txt".to_owned(), Vec::new()),
     ] {
         disk.files.insert(path, bytes);
     }
@@ -114,6 +119,12 @@ fn libraries_of_the_pdk_are_found_by_name_and_read_once() -> Result {
             .unwrap_or_else(PoisonError::into_inner)
             .len()
     };
+    // What the project made is there too.
+    cells.choose_own(Some("/work/layout".to_owned()));
+    let all = cells.libraries("sky130A")?;
+    let own = all.files.last().map(|f| f.from.as_str());
+    assert_eq!(own, Some("/work/layout/adder/adder.gds"));
+
     let before = read();
     cells.cell(Some("sky130A"), "io/pads", "pad")?;
     assert_eq!(read(), before, "a cell that was read is kept");

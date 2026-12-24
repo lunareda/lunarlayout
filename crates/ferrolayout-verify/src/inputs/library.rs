@@ -34,6 +34,8 @@ struct Kept {
     /// The folder of the PDKs and the PDK, where the user has chosen them.
     root: Option<String>,
     pdk: Option<String>,
+    /// The folder with the layouts that a project made, see [`CellLibraries::choose_own`].
+    own: Option<String>,
     files: HashMap<String, (Seen, Arc<CellFile>)>,
     /// The newest last.
     cells: Vec<(Seen, Arc<CellTree>)>,
@@ -127,6 +129,29 @@ impl CellLibraries {
             kept.given_libraries.clear();
             kept.cells.clear();
         }
+    }
+
+    /// List the layouts in `folder` with the libraries of the PDK they were made for: cells that a project
+    /// made itself. Each is in a folder named like it, as in `folder/adder/adder.gds`.
+    pub fn choose_own(&self, folder: Option<String>) {
+        self.kept().own = folder;
+    }
+
+    /// The layouts of [`Self::choose_own`] that go with `pdk`. Of each only the cell itself: those in it are
+    /// of the PDK's libraries.
+    fn own_files(&self, host: &dyn ToolHost, pdk: &str) -> Vec<Arc<CellFile>> {
+        let Some(folder) = self.kept().own.clone() else {
+            return Vec::new();
+        };
+        let files = host.list_dir(&folder).into_iter().filter_map(|name| {
+            let path = format!("{folder}/{name}/{name}.gds");
+            host.resolve(&path)?;
+            let mut file = (*self.list_path(host, &path, path.clone()).ok()?).clone();
+            file.cells.retain(|cell| cell.top);
+            let fits = file.pdk.is_none_or(|own| same_family(own.name, pdk));
+            fits.then(|| Arc::new(file))
+        });
+        files.collect()
     }
 
     /// Take a file that the user picked, with its contents. Its name stands for it from now on.
@@ -357,6 +382,7 @@ impl CellFiles for CellLibraries {
                 Err(e) => all.problems.push(format!("{from}: {e}")),
             }
         }
+        all.files.extend(self.own_files(host, pdk));
         Ok(Arc::new(all))
     }
 
