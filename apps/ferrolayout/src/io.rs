@@ -1,18 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Bounded file loading (`.gds`, `.gds.gz`, `.mag`, `.lyp`, `.lyrdb`) and headless `inspect` /
+//! Bounded file loading (layouts, `.lyp`, `.lyrdb`) and headless `inspect` /
 //! `render` operations for the standalone FerroLayout binary.
 
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
-use ferrolayout::mag::MAX_MAG_BYTES;
 use ferrolayout::{
-    DisplayOptions, LayerStyle, Layout, MAX_GDS_BYTES, Marker, RenderOptions, build_display,
-    load_mag, parse_gds, parse_lyp, parse_lyrdb, parse_mag, render_png, render_svg,
+    DisplayOptions, LayerStyle, Layout, Marker, RenderOptions, build_display, parse_lyp,
+    parse_lyrdb, render_png, render_svg,
 };
 use ferrolayout_engine::Editor;
-use ferrolayout_verify::{CellLibraries, NativeToolHost};
+use ferrolayout_verify::{CellLibraries, LayoutSource, NativeToolHost, load_layout};
 use serde::Serialize;
 use thiserror::Error;
 
@@ -59,58 +58,11 @@ pub fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>, AppError> {
     })
 }
 
-/// Load a `.gds`, `.gds.gz`, or `.mag` layout from disk.
+/// Load a layout from disk, with the cells it uses from other files.
 pub fn load_layout_file(path: &Path) -> Result<Layout, AppError> {
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(str::to_ascii_lowercase)
-        .unwrap_or_default();
-    if ext == "mag" {
-        return load_mag_file(path);
-    }
-    let bytes = read_bounded(path, MAX_GDS_BYTES as u64)?;
-    Ok(parse_gds(&bytes)?)
-}
-
-/// Load a Magic cell and the cells it uses from the same folder (or the folders its `use` lines
-/// name, relative to it).
-fn load_mag_file(path: &Path) -> Result<Layout, AppError> {
-    let read = |p: &Path| -> Result<String, AppError> {
-        let bytes = read_bounded(p, MAX_MAG_BYTES as u64)?;
-        Ok(String::from_utf8_lossy(&bytes).into_owned())
-    };
-    let stem = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("top")
-        .to_owned();
-    let parent = path
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
-        .to_path_buf();
-    // Read the top cell first so a missing or unreadable file reports its real reason.
-    let top = read(path)?;
-    // Magic's lambda: 0.05 um for the gf180 technologies, 0.01 um for sky130 and the rest.
-    let lambda = if parse_mag(&top)?.tech.starts_with("gf180") {
-        0.05
-    } else {
-        0.01
-    };
-    let mut fetch = |cell: &str, hint: Option<&str>| {
-        if cell == stem {
-            return Some(top.clone());
-        }
-        // A cell name becomes part of a path here, so it must not climb out of the folder.
-        if cell.contains(['/', '\\']) {
-            return None;
-        }
-        let base = hint.map_or_else(|| parent.clone(), |d| parent.join(d));
-        read(&base.join(format!("{cell}.mag")))
-            .or_else(|_| read(&parent.join(format!("{cell}.mag"))))
-            .ok()
-    };
-    Ok(load_mag(&stem, lambda, &mut fetch)?)
+    let host = NativeToolHost::default();
+    let source = LayoutSource::find(&host, &path.to_string_lossy())?;
+    Ok(load_layout(&host, &source, None)?)
 }
 
 /// Load KLayout layer properties from a `.lyp` file.

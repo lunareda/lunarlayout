@@ -1,7 +1,7 @@
 # FerroLayout
 
-A fast, pure-Rust IC layout viewer and editor. It reads GDSII (`.gds`, `.gds.gz`), Magic
-(`.mag`), KLayout layer properties (`.lyp`), and KLayout marker databases (`.lyrdb`), and writes GDSII
+A fast, pure-Rust IC layout viewer and editor. It reads GDSII (`.gds`, `.gds.gz`), LEF and DEF
+(`.lef`, `.def`), Magic (`.mag`), KLayout layer properties (`.lyp`), and KLayout marker databases (`.lyrdb`), and writes GDSII
 without losing anything it read.
 
 Part of the FerroEDA suite alongside FerroSchem and FerroWave.

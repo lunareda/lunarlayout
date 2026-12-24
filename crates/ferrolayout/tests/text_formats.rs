@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Magic cells, KLayout marker databases and layer properties.
 
+use ferrolayout::region::flat_outlines;
 use ferrolayout::{
-    BBox, Hierarchy, LayoutError, MarkerShape, StipplePattern, load_mag, parse_lyp, parse_lyrdb,
-    parse_mag,
+    BBox, DisplayItem, DisplayOptions, Hierarchy, Layout, LayoutError, LefLibrary, MarkerShape,
+    StipplePattern, build_display, load_mag, needed_macros, net_name, parse_def, parse_lef,
+    parse_lyp, parse_lyrdb, parse_mag,
 };
 
 const CHILD: &str = "magic\ntech sky130A\nmagscale 1 2\ntimestamp 1\n<< metal1 >>\n\
@@ -114,5 +116,152 @@ fn layer_properties_give_names_and_colours_inside_groups() -> Result<(), LayoutE
     assert_eq!(met1.stipple, StipplePattern::DiagRight);
     assert_eq!(met1.group.as_deref(), Some("Metals"));
     assert!(!met1.visible);
+    Ok(())
+}
+
+/// A cell of 2 x 1 um with a pin in its lower left corner, and a via. Some keywords are in small letters.
+const LEF: &str = "VERSION 5.8 ;\nUNITS\n DATABASE MICRONS 1000 ;\nEND UNITS\n\
+    LAYER met1\n TYPE ROUTING ;\n WIDTH 0.14 ; # um\n SPACINGTABLE PARALLELRUNLENGTH 0\n  WIDTH 0 0.14 ;\nEND met1\n\
+    LAYER via\n TYPE CUT ;\nEND via\nLAYER met2\n TYPE ROUTING ;\n WIDTH 0.14;\nEND met2\n\
+    Via V12 DEFAULT\n LAYER met1 ;\n RECT -0.1 -0.1 0.1 0.1 ;\n LAYER via ;\n RECT -0.05 -0.05 0.05 0.05 ;\n\
+     LAYER met2 ;\n RECT -0.1 -0.1 0.1 0.1 ;\nEND V12\n\
+    MACRO cell\n ORIGIN 0.5 0 ;\n SIZE 2 BY 1 ;\n PIN A\n  DIRECTION INPUT ;\n  PORT\n   LAYER met1 ;\n\
+      RECT -0.5 0 -0.3 0.1 ;\n  END\n END A\n OBS\n  LAYER met1 ;\n  RECT 0 0.5 1 0.6 ;\n END\nEND cell\n\
+    END LIBRARY\n";
+
+const DEF: &str = "VERSION 5.8 ;\nDESIGN top ;\nUNITS DISTANCE MICRONS 1000 ;\nDIEAREA ( 0 0 ) ( 20000 20000 ) ;\n\
+    VIAS 1 ;\n - big + VIARULE x + CUTSIZE 100 100 + LAYERS met1 via met2 + CUTSPACING 100 100\n\
+      + ENCLOSURE 50 50 50 50 + ROWCOL 1 2 ;\nEND VIAS\n\
+    COMPONENTS 5 ;\n - u\\[0\\] cell + PLACED ( 1000 1000 ) N ;\n - s cell + PLACED ( 4000 1000 ) S ;\n\
+     - w cell + FIXED ( 7000 1000 ) W ;\n - fs cell + PLACED ( 9000 1000 ) FS ;\n - gone ghost + PLACED ( 0 0 ) N ;\n\
+    END COMPONENTS\n\
+    PINS 1 ;\n - clk + NET clk + DIRECTION INPUT + LAYER met2 ( -100 0 ) ( 100 400 ) + PLACED ( 5000 0 ) N ;\nEND PINS\n\
+    SPECIALNETS 1 ;\n - VPWR ( * VPWR ) + USE POWER\n  + ROUTED met1 480 + SHAPE STRIPE ( 0 10000 ) ( 20000 * )\n\
+      NEW met1 0 + SHAPE STRIPE ( 1000 10000 ) big ;\nEND SPECIALNETS\n\
+    NETS 1 ;\n - clk ( PIN clk ) ( w A ) + ROUTED met2 ( 5000 200 ) ( * 5000 ) V12 ( 8000 * 0 )\n\
+      NEW met1 ( 100 5000 ) V12 ;\nEND NETS\nEND DESIGN\n";
+
+fn placed_block() -> Result<Layout, LayoutError> {
+    let mut lef = LefLibrary::default();
+    lef.read(LEF)?;
+    parse_def(DEF, &lef)
+}
+
+#[test]
+fn a_routed_block_is_put_together_from_def_and_lef() -> Result<(), LayoutError> {
+    assert_eq!(needed_macros(DEF)?, ["cell", "ghost"]);
+    let layout = placed_block()?;
+    let ghosts = layout.warnings.iter().filter(|w| w.contains("ghost"));
+    assert_eq!((ghosts.count(), layout.warnings.len()), (1, 1));
+
+    let hier = Hierarchy::new(&layout);
+    let top = layout
+        .cell("top")
+        .ok_or_else(|| LayoutError::NotFound("top".into()))?;
+    let named = |name: &str| top.refs.iter().find(|r| r.name.as_deref() == Some(name));
+    // However a cell is turned, its place is the lower left corner of the room it takes.
+    for (name, x, y, width, height) in [
+        ("u[0]", 1000.0, 1000.0, 2000.0, 1000.0),
+        ("s", 4000.0, 1000.0, 2000.0, 1000.0),
+        ("w", 7000.0, 1000.0, 1000.0, 2000.0),
+        ("fs", 9000.0, 1000.0, 2000.0, 1000.0),
+    ] {
+        let bbox = named(name).and_then(|r| hier.ref_bbox(&layout, r));
+        let want = BBox {
+            x0: x,
+            y0: y,
+            x1: x + width,
+            y1: y + height,
+        };
+        assert_eq!(bbox, Some(want), "{name}");
+    }
+
+    let areas = |layer: &str| -> Result<Vec<[i32; 4]>, LayoutError> {
+        let mut out = Vec::new();
+        for id in layout.layer_ids(layer) {
+            for o in flat_outlines(&layout, &hier, "top", id, 1, 1000)? {
+                let (x, y) = (o.iter().map(|p| p.x), o.iter().map(|p| p.y));
+                let least = |v: Option<i32>| v.unwrap_or_default();
+                out.push([
+                    least(x.clone().min()),
+                    least(y.clone().min()),
+                    least(x.max()),
+                    least(y.max()),
+                ]);
+            }
+        }
+        out.sort_unstable();
+        Ok(out)
+    };
+    // The names are those of SKY130, so the layers have its numbers.
+    let met1 = areas("68/20")?;
+    // The pin of each cell, as the cell lies.
+    for pin in [
+        [1000, 1000, 1200, 1100],
+        [5800, 1900, 6000, 2000],
+        [7900, 1000, 8000, 1200],
+        [9000, 1900, 9200, 2000],
+    ] {
+        assert!(met1.contains(&pin), "{pin:?} in {met1:?}");
+    }
+    assert!(met1.contains(&[0, 9760, 20000, 10240]), "the supply");
+    // After the via the wire goes on, on the other metal, and ends without reaching further.
+    assert!(met1.contains(&[4930, 4930, 8000, 5070]), "{met1:?}");
+    assert!(areas("69/20")?.contains(&[4930, 130, 5070, 5070]));
+    assert_eq!(
+        areas("68/44")?.len(),
+        4,
+        "two vias with one cut, one with two"
+    );
+    assert_eq!(areas("68/10")?.len(), 4, "blocked areas are no metal");
+
+    let nets = top
+        .shapes
+        .iter()
+        .filter_map(|s| net_name(s.extras.as_deref()));
+    assert!(nets.clone().any(|n| n == "clk") && nets.clone().any(|n| n == "VPWR"));
+
+    for end in 0..DEF.trim_end().len() {
+        let cut = parse_def(DEF.get(..end).unwrap_or(""), &LefLibrary::default());
+        assert!(cut.is_err(), "a block cut at byte {end} was accepted");
+    }
+    let unfinished = LEF.find("END cell").unwrap_or(0);
+    assert!(parse_lef(LEF.get(..unfinished).unwrap_or("")).is_err());
+    Ok(())
+}
+
+/// Numbers in a file must not make the reader take all memory, or end it.
+#[test]
+fn hostile_counts_in_def_and_lef_are_refused() {
+    let cuts = DEF.replace("ROWCOL 1 2", "ROWCOL 90000 90000");
+    assert!(parse_def(&cuts, &LefLibrary::default()).is_err());
+    let copies = LEF.replace(
+        "RECT 0 0.5 1 0.6 ;",
+        "RECT ITERATE 0 0 1 1 DO 90000 BY 90000 STEP 1 1 ;",
+    );
+    assert!(parse_lef(&copies).is_err());
+    let far = DEF.replace("20000 * )", "99999999999 * )");
+    assert!(parse_def(&far, &LefLibrary::default()).is_err());
+}
+
+/// A block with more items than are drawn at once shows its largest, not those that come first.
+#[test]
+fn a_big_flat_cell_seen_from_afar_shows_its_largest_shapes() -> Result<(), LayoutError> {
+    let wires: String = (0..6000)
+        .map(|i| format!("NEW met1 100 ( {i}000 0 ) ( {i}000 200 )\n"))
+        .collect();
+    let def = DEF.replace("NEW met1 0 + SHAPE", &format!("{wires} NEW met1 0 + SHAPE"));
+    let def = def.replace("big ;", "big NEW met1 100 ( 0 500 ) ( 5000000 500 ) ;");
+    let layout = parse_def(&def, &LefLibrary::default())?;
+    let options = DisplayOptions {
+        max_items: 50,
+        ..DisplayOptions::default()
+    };
+    let list = build_display(&layout, &Hierarchy::new(&layout), "top", &options)?;
+    let wide = |item: &DisplayItem| match item {
+        DisplayItem::Polygon { points, .. } => points.iter().any(|(x, _)| *x >= 5e6),
+        _ => false,
+    };
+    assert!(list.truncated && list.items.iter().any(wide));
     Ok(())
 }

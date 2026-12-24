@@ -3,5 +3,6 @@
 
 pub mod choose;
 pub mod files;
+mod lefdef;
 pub mod library;
 pub mod pdk;

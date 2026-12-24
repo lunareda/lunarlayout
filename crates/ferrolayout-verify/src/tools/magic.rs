@@ -45,7 +45,7 @@ pub(crate) fn load_steps(
     cell: &str,
     flatten_small_cells: bool,
 ) -> Result<String, VerifyError> {
-    source.require_uncompressed()?;
+    source.require_checkable()?;
     let word = tcl_word(cell)?;
     let tech = tcl_word(&pdk.tech)?;
     let load = match source.format {
@@ -55,6 +55,7 @@ pub(crate) fn load_steps(
             "gds flatglob *__example_*\ngds flatten true\ngds ordering on\ngds read design.gds"
                 .to_owned()
         }
+        LayoutFormat::Lef | LayoutFormat::Def => String::new(),
         // A file may hold a cell before the cells inside it. Magic reads it so too, but calls it an error.
         LayoutFormat::Gds => "gds ordering on\ngds read design.gds".to_owned(),
         LayoutFormat::Mag => "path search \"./design [path search]\"".to_owned(),
@@ -63,7 +64,7 @@ pub(crate) fn load_steps(
         LayoutFormat::Gds => format!(
             "if {{[lsearch -exact [cellname list allcells] {word}] < 0}} {{ error \"no such cell in the layout\" }}\n"
         ),
-        LayoutFormat::Mag => String::new(),
+        _ => String::new(),
     };
     Ok(format!(
         "if {{[tech name] ne {tech}}} {{ error \"technology [tech name] is loaded instead of the PDK's\" }}\n\

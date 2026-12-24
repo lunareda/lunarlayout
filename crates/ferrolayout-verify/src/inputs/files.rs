@@ -5,12 +5,17 @@ use std::sync::Arc;
 
 use ferrolayout::{Layout, MAX_GDS_BYTES, load_mag, parse_gds, parse_mag};
 
+use super::lefdef;
 use crate::{Pdk, ToolHost, ToolRequest, VerifyError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LayoutFormat {
     Gds,
     Mag,
+    /// Cells and routing layers from the outside. Can be looked at, not checked.
+    Lef,
+    /// A placed and routed block, looked at together with the LEF files of its cells.
+    Def,
 }
 
 /// A layout file on disk, split into the parts the tools ask for.
@@ -60,14 +65,22 @@ impl LayoutSource {
             (None, LayoutFormat::Mag) => {
                 request.links.push(("design".to_owned(), self.dir.clone()));
             }
+            // `require_checkable` refuses these.
+            (None, LayoutFormat::Lef | LayoutFormat::Def) => {}
         }
     }
 
-    /// Refuse a compressed layout before a check tool is started on it.
+    /// Refuse a layout that the check tools cannot read before one is started on it.
     ///
     /// # Errors
-    /// For a `.gds.gz` file.
-    pub fn require_uncompressed(&self) -> Result<(), VerifyError> {
+    /// For a `.gds.gz` file, and for LEF and DEF, which do not have the insides of the cells.
+    pub fn require_checkable(&self) -> Result<(), VerifyError> {
+        if matches!(self.format, LayoutFormat::Lef | LayoutFormat::Def) {
+            return Err(VerifyError::Invalid(
+                "LEF and DEF show cells from the outside only: check the GDSII file of the block"
+                    .to_owned(),
+            ));
+        }
         if self.is_compressed() {
             return Err(VerifyError::Invalid(
                 "not supported yet: checks on a gzip-compressed layout; unpack it to .gds first"
@@ -97,9 +110,11 @@ impl LayoutSource {
         let format = match ext.to_ascii_lowercase().as_str() {
             e if is_gds_extension(e) => LayoutFormat::Gds,
             "mag" => LayoutFormat::Mag,
+            "lef" | "tlef" => LayoutFormat::Lef,
+            "def" => LayoutFormat::Def,
             other => {
                 return Err(VerifyError::Invalid(format!(
-                    "not supported yet: layout file type `.{other}` (use .gds, .gds.gz or .mag)"
+                    "not supported yet: layout file type `.{other}` (use .gds, .gds.gz, .mag, .lef or .def)"
                 )));
             }
         };
@@ -124,6 +139,9 @@ pub fn load_layout(
 ) -> Result<Layout, VerifyError> {
     if source.format == LayoutFormat::Gds {
         return Ok(parse_gds(&host.read_file(&source.path, MAX_GDS_BYTES)?)?);
+    }
+    if matches!(source.format, LayoutFormat::Lef | LayoutFormat::Def) {
+        return lefdef::load(host, source, pdk);
     }
     let read = |path: &str| {
         host.read_file(path, ferrolayout::mag::MAX_MAG_BYTES)

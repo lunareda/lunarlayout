@@ -43,7 +43,7 @@ fn main() -> ExitCode {
 
 const USAGE: &str = "\
 Usage:
-  ferrolayout [file.gds|file.gds.gz|file.mag] [--lyp FILE] [--lyrdb FILE] [--netlist FILE]
+  ferrolayout [file.gds|file.gds.gz|file.mag|file.def|file.lef] [--lyp FILE] [--lyrdb FILE] [--netlist FILE]
   ferrolayout inspect <file> [--cell NAME]
   ferrolayout render <file> -o <out.svg|out.png> [--cell NAME] [--lyp FILE] [--width N] [--height N]
   ferrolayout exec [file.gds] --commands <edits.json> [--pdk NAME] [-o out.gds|out.gds.gz]";

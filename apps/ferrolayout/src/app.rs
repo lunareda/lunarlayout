@@ -181,7 +181,10 @@ impl FerroLayoutApp {
             Next::Open(path) => {
                 let path = path.or_else(|| {
                     rfd::FileDialog::new()
-                        .add_filter("Chip Layouts", &["gds", "gds2", "gdsii", "gz", "mag"])
+                        .add_filter(
+                            "Chip Layouts",
+                            &["gds", "gds2", "gdsii", "gz", "mag", "def", "lef", "tlef"],
+                        )
                         .pick_file()
                 });
                 if let Some(path) = path {
@@ -608,7 +611,7 @@ impl eframe::App for FerroLayoutApp {
                 ui.centered_and_justified(|ui| {
                     ui.label(
                         RichText::new(
-                            "Drop a .gds, .gds.gz, or .mag layout here, or click Open... or New",
+                            "Drop a .gds, .gds.gz, .mag, .def or .lef layout here, or click Open... or New",
                         )
                         .size(16.0),
                     );

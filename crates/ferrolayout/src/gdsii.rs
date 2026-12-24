@@ -83,6 +83,27 @@ impl Extras {
         out
     }
 
+    /// With one property.
+    pub(crate) fn with_property(number: u16, text: &str) -> Self {
+        let mut extras = Self::default();
+        let [hi, lo] = number.to_be_bytes();
+        // A length, the record type and the type of the data; text has an even length.
+        extras.records.extend([0, 6, rec::PROPATTR, 2, hi, lo]);
+        let mut end = text.len().min(65_000);
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        let mut data = text.as_bytes().get(..end).unwrap_or(&[]).to_vec();
+        if data.len() % 2 == 1 {
+            data.push(0);
+        }
+        let len = u16::try_from(data.len() + 4).unwrap_or(u16::MAX);
+        extras.records.extend(len.to_be_bytes());
+        extras.records.extend([rec::PROPVALUE, 6]);
+        extras.records.extend(data);
+        extras
+    }
+
     /// Leave out the property `number`.
     pub(crate) fn remove_property(&mut self, number: u16) {
         let mut kept = Vec::with_capacity(self.records.len());

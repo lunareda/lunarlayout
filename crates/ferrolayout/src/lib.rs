@@ -13,6 +13,7 @@
 //! - [`gds`]: the GDSII stream reader ([`parse_gds`]), also of single cells ([`GdsLibrary`]); [`write_gds`]
 //!   is the writer.
 //! - [`mag`]: the Magic `.mag` reader ([`parse_mag`], [`load_mag`]).
+//! - [`lefdef`]: the LEF and DEF reader for blocks from place and route ([`parse_lef`], [`parse_def`]).
 //! - [`lyrdb`]: KLayout marker databases ([`parse_lyrdb`]).
 //! - [`lyp`]: KLayout layer properties, for layer names and colours ([`parse_lyp`]).
 //! - [`hier`]: bounding boxes and flat shape counts over the cell hierarchy.
@@ -54,7 +55,7 @@ mod view;
 mod writers;
 
 use readers::xml;
-pub use readers::{gds, lyp, lyrdb, mag};
+pub use readers::{gds, lefdef, lyp, lyrdb, mag};
 use view::geom;
 pub use view::{devices, display, hier, markers, net, path, query, render, section};
 
@@ -65,6 +66,7 @@ pub use gds::{GdsLibrary, MAX_GDS_BYTES, parse_gds};
 pub use gdsii::Extras;
 pub use hier::{ChildSummary, Hierarchy, LayerCount};
 pub use import::Imported;
+pub use lefdef::{LefLibrary, needed_macros, net_name, parse_def, parse_lef};
 pub use library::{CellFile, CellFiles, CellTree, Libraries, ListedCell, find_cells};
 pub use lyp::{LayerStyle, StipplePattern, parse_lyp};
 pub use lyrdb::{Marker, MarkerDb, MarkerShape, parse_lyrdb};

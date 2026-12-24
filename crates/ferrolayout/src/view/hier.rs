@@ -5,12 +5,16 @@
 //! out once per cell, children first, and multiplied by the number of copies.
 
 use std::collections::{BTreeMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use serde::Serialize;
 
 use crate::model::{BBox, CellRef, LayerId, Layout, Shape, ShapeKind, Transform, extend};
 use crate::path::path_outline;
+use crate::query::SpatialIndex;
+
+/// A cell with more shapes and placements than this gets an index of where they are.
+const MANY_ITEMS: usize = 5_000;
 
 /// Shapes on one layer of a cell.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -40,6 +44,10 @@ pub struct Hierarchy {
     loops: HashSet<(usize, usize)>,
     /// Every cell after the cells it uses.
     order: Vec<usize>,
+    /// Where the items of each big cell are, made when it is first drawn. `None` inside: this cell is
+    /// looked through item by item, because it is small or was edited. Making the index anew after every edit
+    /// would take longer than that.
+    places: Vec<OnceLock<Option<Arc<SpatialIndex>>>>,
     pub warnings: Vec<String>,
 }
 
@@ -49,6 +57,7 @@ impl Hierarchy {
         let mut h = Self {
             boxes: vec![None; layout.cells.len()],
             counts: vec![BTreeMap::new(); layout.cells.len()],
+            places: vec![OnceLock::new(); layout.cells.len()],
             ..Self::default()
         };
         h.order = h.children_first(layout);
@@ -74,8 +83,10 @@ impl Hierarchy {
         if !same_cells {
             // What holds what has changed, and with it the order, the loops and the children.
             *self = Self::new(after);
+            self.forget_places(before, after);
             return;
         }
+        self.forget_places(before, after);
         let mut stale: Vec<bool> = before
             .cells
             .iter()
@@ -95,6 +106,35 @@ impl Hierarchy {
                 }
             }
         }
+    }
+
+    fn forget_places(&mut self, before: &Layout, after: &Layout) {
+        let same =
+            |i: usize, cell: &Arc<_>| before.cells.get(i).is_some_and(|b| Arc::ptr_eq(b, cell));
+        for (i, (place, cell)) in self.places.iter_mut().zip(&after.cells).enumerate() {
+            if !same(i, cell) {
+                *place = OnceLock::from(None);
+            }
+        }
+    }
+
+    /// Where the items of `cell` are: its shapes, and after them its placements with all their copies.
+    /// `None` when it is quicker to look at each.
+    pub(crate) fn places(&self, layout: &Layout, cell: usize) -> Option<&SpatialIndex> {
+        let make = || {
+            let of = layout.cells.get(cell)?;
+            if of.shapes.len() + of.refs.len() <= MANY_ITEMS {
+                return None;
+            }
+            let shapes = of.shapes.iter().enumerate();
+            let shapes = shapes.filter_map(|(i, shape)| Some((shape_bbox(shape)?, i)));
+            let refs = of.refs.iter().enumerate().filter_map(|(i, r)| {
+                let first = self.ref_bbox(layout, r)?;
+                Some((array_bbox(&first, r), of.shapes.len() + i))
+            });
+            Some(Arc::new(SpatialIndex::build(shapes.chain(refs).collect())))
+        };
+        self.places.get(cell)?.get_or_init(make).as_deref()
     }
 
     /// The box around a cell and everything in it; `None` when it is empty.

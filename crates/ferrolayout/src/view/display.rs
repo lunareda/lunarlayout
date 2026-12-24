@@ -10,6 +10,7 @@ use crate::LayoutError;
 use crate::hier::{Hierarchy, array_bbox, shape_bbox};
 use crate::model::{ArraySpec, BBox, CellRef, LayerId, Layout, Shape, ShapeKind, Step, Transform};
 use crate::path::path_outline;
+use crate::query::SpatialIndex;
 
 /// What to include. Lengths are in database units of the shown cell.
 #[derive(Debug, Clone, Default)]
@@ -237,6 +238,26 @@ impl Walker<'_> {
         let Some(cell) = self.layout.cells.get(index) else {
             return true;
         };
+        let hier = self.hier;
+        if let Some(places) = hier.places(self.layout, index) {
+            for item in self.largest(places, &cell.shapes, at) {
+                if !self.go_on() {
+                    return false;
+                }
+                if let Some(shape) = cell.shapes.get(item) {
+                    self.draw_shape(shape, at);
+                    continue;
+                }
+                let i = item - cell.shapes.len();
+                if let Some(r) = cell.refs.get(i)
+                    && !hier.is_loop(index, i)
+                    && !self.place(r, at, depth)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
         for shape in &cell.shapes {
             if !self.go_on() {
                 return false;
@@ -249,6 +270,36 @@ impl Walker<'_> {
             }
         }
         true
+    }
+
+    /// The visible items of a big cell, in their order. When there are too many the largest are taken, so
+    /// that a chip seen from afar shows its long wires and big blocks instead of whatever comes first.
+    fn largest(&mut self, places: &SpatialIndex, shapes: &[Shape], at: &Transform) -> Vec<usize> {
+        let everywhere = BBox {
+            x0: f64::NEG_INFINITY,
+            y0: f64::NEG_INFINITY,
+            x1: f64::INFINITY,
+            y1: f64::INFINITY,
+        };
+        let region = self.options.region.zip(at.inverse());
+        let region = region.map_or(everywhere, |(r, back)| r.transformed(&back));
+        let layers = self.options.layers.as_ref();
+        let mut found: Vec<(f64, usize)> = Vec::new();
+        places.visit(&region, |bbox, item| {
+            let hidden = layers.zip(shapes.get(item));
+            if hidden.is_none_or(|(layers, shape)| layers.contains(&shape.layer)) {
+                found.push((bbox.width() + bbox.height(), item));
+            }
+        });
+        let room = self.max_items.saturating_sub(self.out.items.len());
+        if found.len() > room {
+            found.select_nth_unstable_by(room, |a, b| b.0.total_cmp(&a.0));
+            found.truncate(room);
+            self.out.truncated = true;
+        }
+        let mut items: Vec<usize> = found.into_iter().map(|(_, item)| item).collect();
+        items.sort_unstable();
+        items
     }
 
     fn draw_shape(&mut self, shape: &Shape, at: &Transform) {

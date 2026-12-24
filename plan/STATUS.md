@@ -5,6 +5,22 @@ The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-pl
 [ADR 0001](./adr/0001-layout-editor.md). All slices are done, and so are the ten features of its second part, tagged
 `v0.4.0`. FerroSchem is pinned to `v0.4.1`.
 
+## LEF and DEF, and large blocks (2026-12-24, branch `feat/lef-def`, not tagged)
+For the digital design work in FerroSchem (its `plan/digital-plan.md`, target 6).
+- **Reading LEF and DEF** (`crates/ferrolayout/src/readers/lefdef/`): `.def` shows a placed and routed block, `.lef` the cells
+  and vias it describes. `load_layout` finds the LEF files beside the block and in the installed PDKs. Layers get the PDK's
+  GDSII numbers by their names. Blocked areas are on a layer of their own, as they are no metal. The net of each wire and
+  via is a property (`net_name`), and placed cells have their instance names.
+- *Compared* with the GDSII of the same blocks from LibreLane on sky130A, gf180mcuD and ihp-sg13g2, up to 8,938 cells: every
+  routing and via layer covers the same area. The 98 LEF files of the three PDKs all read.
+- **Large blocks:** a cell with more than 5,000 items gets an index of where they are when it is first drawn. A block with
+  42 million shapes (a DEF file of 515 MB) opens in 3.5 s. A redraw took about 380 ms however far in; it takes 0.03 ms to 28 ms
+  now, after 1.2 s for the first. From afar the largest shapes are drawn, not the first ones of the file.
+- *Known limits:* LEF and DEF are only read, and not checked: the insides of the cells are not in them. A cell edited in the
+  editor is looked through item by item as before. Layers of an unknown PDK have no numbers, so such a block cannot be saved
+  as GDSII. In a browser a DEF opens without LEF files, so its cells and most vias are missing. `CUTPATTERN` of generated vias
+  is ignored.
+
 ## `v0.4.1`: Windows, and circuits drawn end to end (2026-12-24)
 Cells of the five FerroSchem examples were placed and wired by script on Windows 11, then taken through DRC, LVS and
 extraction on sky130A.

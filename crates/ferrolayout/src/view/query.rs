@@ -69,6 +69,11 @@ impl SpatialIndex {
 
     /// Append every payload index whose bounding box touches `region`.
     pub fn query_bbox(&self, region: &BBox, out: &mut Vec<usize>) {
+        self.visit(region, |_, payload| out.push(payload));
+    }
+
+    /// Call `see` with every entry whose bounding box touches `region`.
+    pub(crate) fn visit(&self, region: &BBox, mut see: impl FnMut(&BBox, usize)) {
         if self.nodes.is_empty() {
             return;
         }
@@ -83,9 +88,9 @@ impl SpatialIndex {
             match node.kind {
                 NodeKind::Leaf { start, len } => {
                     if let Some(slice) = self.entries.get(start..start.saturating_add(len)) {
-                        for &(b, payload) in slice {
+                        for (b, payload) in slice {
                             if b.touches(region) {
-                                out.push(payload);
+                                see(b, *payload);
                             }
                         }
                     }
@@ -138,7 +143,8 @@ fn build_node(
     let split_x = bbox.width() >= bbox.height();
     let mid = start + len / 2;
     if let Some(sub) = entries.get_mut(start..end) {
-        sub.sort_by(|a, b| {
+        // Only what lies on which side matters here, not the order within a side.
+        sub.select_nth_unstable_by(len / 2, |a, b| {
             let ca = if split_x {
                 a.0.x0 + a.0.x1
             } else {

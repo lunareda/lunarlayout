@@ -80,12 +80,14 @@ impl Document {
         )
     }
 
-    /// The file that Save writes, or `None` when a new one must be chosen first: Magic files are
-    /// only read.
+    /// The file that Save writes, or `None` when a new one must be chosen first: Magic, LEF and
+    /// DEF files are only read.
     pub fn save_target(&self) -> Option<PathBuf> {
         self.path.clone().filter(|p| {
             let ext = p.extension().and_then(|e| e.to_str()).unwrap_or_default();
-            !ext.eq_ignore_ascii_case("mag")
+            !["mag", "lef", "tlef", "def"]
+                .iter()
+                .any(|e| ext.eq_ignore_ascii_case(e))
         })
     }
 
