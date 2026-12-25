@@ -160,12 +160,17 @@ fn subckt_name(line: &str) -> Option<&str> {
 /// extracted subcircuit has its own pin order, and going by position would connect the wrong wires.
 /// `port_map` names the schematic pin for layout pins that are called differently.
 ///
+/// `off_chip` names the parts of the cell that the layout leaves out, such as a capacitor on the board.
+/// They stay beside the layout.
+///
 /// # Errors
-/// When the deck does not use the cell, or a pin of one side has no partner on the other.
+/// When the deck does not use the cell, a pin of one side has no partner on the other, or a part of
+/// `off_chip` is on a net that only the inside of the layout has.
 pub fn splice_extracted(
     deck: &str,
     pex: &PexReport,
     port_map: &BTreeMap<String, String>,
+    off_chip: &[String],
 ) -> Result<String, VerifyError> {
     let cell = pex.cell.to_ascii_lowercase();
     let lines: Vec<&str> = deck.lines().collect();
@@ -252,6 +257,9 @@ pub fn splice_extracted(
         )));
     }
 
+    let body = lines.get(header_end..end).unwrap_or(&[]).join("\n");
+    let kept = off_chip_cards(deck, &pex.cell, &pins, &body, off_chip)?;
+
     let inner = format!("{}__layout", pex.cell);
     let mut out: Vec<String> = lines
         .get(..header_end)
@@ -261,6 +269,7 @@ pub fn splice_extracted(
         .collect();
     out.push("* the layout, with its wires".to_owned());
     out.push(format!("Xlayout {} {inner}", nets.join(" ")));
+    out.extend(kept);
     out.push(".ends".to_owned());
     for line in pex.netlist.lines() {
         if subckt_name(line).is_some_and(|n| n.to_ascii_lowercase() == cell) {
@@ -284,6 +293,86 @@ pub fn splice_extracted(
             .map(|l| (*l).to_owned()),
     );
     Ok(out.join("\n") + "\n")
+}
+
+/// Which subcircuits each subcircuit of `spice` places, all in lower case. The top level is `""`.
+#[must_use]
+pub fn placed_subckts(spice: &str) -> BTreeMap<String, BTreeSet<String>> {
+    let mut placed: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut inside = String::new();
+    for card in cards(spice) {
+        let words: Vec<&str> = card.split_whitespace().collect();
+        let first = words.first().map(|w| w.to_ascii_lowercase());
+        match first.as_deref() {
+            Some(".subckt") => {
+                inside = words
+                    .get(1)
+                    .map(|w| w.to_ascii_lowercase())
+                    .unwrap_or_default();
+                placed.entry(inside.clone()).or_default();
+            }
+            Some(".ends") => inside.clear(),
+            _ => {
+                if let Some(cell) = nets_and_cell(&words).1 {
+                    let cell = cell.to_ascii_lowercase();
+                    placed.entry(inside.clone()).or_default().insert(cell);
+                }
+            }
+        }
+    }
+    placed
+}
+
+/// The cards of `body` that are parts of `off_chip`. Their nets are pins of the cell, global, or used by
+/// such parts only.
+fn off_chip_cards(
+    deck: &str,
+    cell: &str,
+    pins: &[String],
+    body: &str,
+    off_chip: &[String],
+) -> Result<Vec<String>, VerifyError> {
+    if off_chip.is_empty() {
+        return Ok(Vec::new());
+    }
+    let nets_of = |card: &str| -> Vec<String> {
+        let words: Vec<&str> = card.split_whitespace().collect();
+        let count = nets_and_cell(&words).0;
+        let nets = words.iter().skip(1).take(count);
+        nets.map(|net| net.to_ascii_lowercase()).collect()
+    };
+    let (kept, inside): (Vec<String>, Vec<String>) = cards(body)
+        .into_iter()
+        .filter(|card| !card.starts_with('.'))
+        .partition(|card| {
+            let name = card.split_whitespace().next().unwrap_or_default();
+            off_chip.iter().any(|part| part.eq_ignore_ascii_case(name))
+        });
+    let mut outside: BTreeSet<String> = pins.iter().map(|p| p.to_ascii_lowercase()).collect();
+    outside.extend(["0".to_owned(), "gnd".to_owned()]);
+    for card in cards(deck) {
+        let mut words = card.split_whitespace();
+        if words
+            .next()
+            .is_some_and(|w| w.eq_ignore_ascii_case(".global"))
+        {
+            outside.extend(words.map(str::to_ascii_lowercase));
+        }
+    }
+    let inside: BTreeSet<String> = inside.iter().flat_map(|card| nets_of(card)).collect();
+    for card in &kept {
+        let lost = nets_of(card)
+            .into_iter()
+            .find(|net| inside.contains(net) && !outside.contains(net));
+        if let Some(net) = lost {
+            let part = card.split_whitespace().next().unwrap_or_default();
+            return Err(VerifyError::Invalid(format!(
+                "`{part}` is not in the layout of `{cell}` and is on net `{net}`, which is not a pin of \
+                 `{cell}`; give that net a pin"
+            )));
+        }
+    }
+    Ok(kept)
 }
 
 /// A net inside an instance of `cell` that a source of the testbench calculates with, as `x1.e3` in

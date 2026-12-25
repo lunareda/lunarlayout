@@ -28,7 +28,7 @@ fn the_layout_takes_the_place_of_the_cell_with_pins_joined_by_name() -> Result<(
 
     let deck = "x1 in out vdd 0 inv\n.subckt inv a y\n+ vdd gnd w=1\nM1 y a gnd gnd n\n.ends\n\
             .subckt other a\n.ends\n.end\n";
-    let out = splice_extracted(deck, &pex, &BTreeMap::new())?;
+    let out = splice_extracted(deck, &pex, &BTreeMap::new(), &[])?;
     assert!(out.contains(".subckt inv a y\n+ vdd gnd w=1\n"), "{out}");
     assert!(out.contains("Xlayout y gnd a vdd inv__layout"), "{out}");
     assert!(
@@ -41,24 +41,50 @@ fn the_layout_takes_the_place_of_the_cell_with_pins_joined_by_name() -> Result<(
     );
     assert_eq!(out.matches(".end\n").count(), 1);
 
+    let placed = placed_subckts(deck);
+    assert_eq!(placed.get("").map(|p| p.contains("inv")), Some(true));
+    assert_eq!(placed.get("inv").map(BTreeSet::len), Some(0));
+
     // Pins without a partner are an error, not a guess; `port_map` joins them.
     let renamed = deck
         .replace("gnd w=1", "vss w=1")
         .replace("gnd gnd", "vss vss");
-    assert!(splice_extracted(&renamed, &pex, &BTreeMap::new()).is_err());
+    assert!(splice_extracted(&renamed, &pex, &BTreeMap::new(), &[]).is_err());
     let map = BTreeMap::from([("GND".to_owned(), "vss".to_owned())]);
-    assert!(splice_extracted(&renamed, &pex, &map)?.contains("Xlayout y vss a vdd"));
-    assert!(splice_extracted("x1 a b thing\n", &pex, &BTreeMap::new()).is_err());
+    assert!(splice_extracted(&renamed, &pex, &map, &[])?.contains("Xlayout y vss a vdd"));
+    assert!(splice_extracted("x1 a b thing\n", &pex, &BTreeMap::new(), &[]).is_err());
 
     // A net can be called as the cell is.
     let net = format!("x0 inv in other2\nB1 p 0 V=v(x0.in)\n{deck}");
-    assert!(splice_extracted(&net, &pex, &BTreeMap::new()).is_ok());
+    assert!(splice_extracted(&net, &pex, &BTreeMap::new(), &[]).is_ok());
 
     // The layout has no such net. Only saving or measuring it is no reason to stop.
     let inside = format!(".save v(x1.mid)\n{deck}");
-    assert!(splice_extracted(&inside, &pex, &BTreeMap::new()).is_ok());
+    assert!(splice_extracted(&inside, &pex, &BTreeMap::new(), &[]).is_ok());
     let inside = format!("B1 p 0 V=v(out)-v(X1.Mid)\n{deck}");
-    let refused = splice_extracted(&inside, &pex, &BTreeMap::new());
+    let refused = splice_extracted(&inside, &pex, &BTreeMap::new(), &[]);
     assert!(refused.is_err_and(|e| e.to_string().contains("`x1.mid`")));
+    Ok(())
+}
+
+/// FerroSchem issue 25: the 1 uF capacitor on the board was gone with the schematic of the cell.
+#[test]
+fn parts_outside_the_chip_stay_beside_the_layout() -> Result<(), VerifyError> {
+    let deck = |parts: &str| {
+        format!(
+            "x1 in out vdd 0 inv\n.subckt inv a y vdd gnd\nM1 y a mid gnd n\n{parts}.ends\n.end\n"
+        )
+    };
+    let off_chip = ["COUT".to_owned(), "RESR".to_owned()];
+    let splice = |parts: &str| splice_extracted(&deck(parts), &pex(), &BTreeMap::new(), &off_chip);
+    // Their own net between them needs no pin.
+    let out = splice("COUT y esr 1u\nRESR esr 0 10m\n")?;
+    assert!(
+        out.contains("inv__layout\nCOUT y esr 1u\nRESR esr 0 10m\n.ends"),
+        "{out}"
+    );
+    // The net `mid` is somewhere in the layout, with no name to reach it by.
+    let refused = splice("COUT mid 0 1u\n");
+    assert!(refused.is_err_and(|e| e.to_string().contains("`mid`")));
     Ok(())
 }

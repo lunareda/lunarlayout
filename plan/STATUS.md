@@ -12,6 +12,8 @@ The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-pl
   *Checked* with reports of 1.5.334 rewritten in the old form: a match, an extra pin, a renamed pin. *Not checked:* a real 1.5.133.
 - **`VerifyError::WhichPdk(names)`** when more than one PDK suits the layout, so that each app can offer the names in its own way. The
   command line names `--pdk`.
+- **Parts that are not on the chip** (FerroSchem issue 25): `splice_extracted` takes their names, keeps them beside the layout, and refuses one
+  on a net that the layout has no pin for. `placed_subckts` says which subcircuit places which.
 
 ## `v0.4.3`: fixes from the review of `v0.4.2` (2026-12-24)
 [review-0.4.2-fixes.md](./review-0.4.2-fixes.md) has every claim, how it was checked, and what was not valid.

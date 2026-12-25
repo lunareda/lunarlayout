@@ -49,7 +49,7 @@ pub use lvs::{
 pub use native::{NativeToolHost, ToolLookup};
 pub use netgen::{Difference, DifferenceKind};
 pub use pdk::{Pdk, find_pdk};
-pub use pex::{PexOptions, PexReport, has_subckt, run_pex, splice_extracted};
+pub use pex::{PexOptions, PexReport, has_subckt, placed_subckts, run_pex, splice_extracted};
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum VerifyError {
