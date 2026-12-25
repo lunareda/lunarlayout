@@ -633,6 +633,17 @@ fn draw_auto_picks_layer_and_enter_keeps_partial_polygon_draft() -> Result {
         2,
         "partial polygon draft should survive early Enter and finish on the 3rd point"
     );
+
+    // Two clicks pick a layer as a drag does.
+    s.view.edit.layer = None;
+    s.key(Key::B, Modifiers::NONE)?;
+    s.click(1.0, 4.0)?;
+    s.click(3.0, 5.0)?;
+    assert_eq!(
+        s.shapes().len(),
+        3,
+        "a box drawn by clicking needs no chosen layer"
+    );
     Ok(())
 }
 

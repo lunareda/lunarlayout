@@ -5,7 +5,11 @@ On 2026-12-25 FerroEDA became FerroMicro and FerroWave became FerroSignal; the r
 ## Active focus
 The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-plan.md),
 [ADR 0001](./adr/0001-layout-editor.md). All slices are done, and so are the ten features of its second part, tagged
-`v0.4.0`. The newest tag is `v0.4.4`.
+`v0.4.0`. The newest tag is `v0.4.5`.
+
+## Version 0.4.5 (2026-12-25)
+- A layer is picked automatically when drawing by two clicks or by corners, not only by dragging.
+- *Checked:* all tests, and the box by two clicks in FerroSchem's web app.
 
 ## Usability and editing polish (2026-12-25)
 - **Canvas navigation and shortcuts:** kept canvas shortcuts active after clicking the toolbar or

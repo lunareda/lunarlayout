@@ -370,17 +370,21 @@ impl LayoutView<'_> {
         grip: f64,
         double: bool,
     ) {
-        // Said at the first click, not after a whole wire was drawn for nothing.
-        let edit = &mut state.edit;
-        let any_layer = match edit.tool {
+        let any_layer = match state.edit.tool {
             EditTool::Select
             | EditTool::Via
             | EditTool::Device
             | EditTool::Place
             | EditTool::Paste => true,
-            EditTool::Erase => edit.erase_all,
+            EditTool::Erase => state.edit.erase_all,
             _ => false,
         };
+        // Clicking picks a layer as dragging does.
+        if !any_layer {
+            self.ensure_draw_layer(state);
+        }
+        // Said at the first click, not after a whole wire was drawn for nothing.
+        let edit = &mut state.edit;
         if edit.layer.is_none() && !any_layer {
             edit.notice = Some(NO_LAYER.to_owned());
             return;
