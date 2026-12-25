@@ -182,23 +182,41 @@ fn layer_list_body(
                     let text = RichText::new(text).small();
                     let text = if focused { text.strong() } else { text };
                     let drawn_on = state.edit.layer.as_deref() == Some(layer_key(layer).as_str());
+                    let pdk_tip = pdk_name.map(|(profile, _)| {
+                        format!("Name from the built-in {profile} profile; the file has none")
+                    });
                     // While editing, the box hides a layer and its name picks it to draw on.
                     let cb = if state.edit.on {
                         let cb = ui.checkbox(&mut shown, "");
-                        let name = ui
-                            .selectable_label(drawn_on, text)
-                            .on_hover_text("Draw on this layer");
+                        let name =
+                            ui.selectable_label(drawn_on, text)
+                                .on_hover_text(match &pdk_tip {
+                                    Some(tip) => format!("Draw on this layer\n{tip}"),
+                                    None => "Draw on this layer".to_owned(),
+                                });
                         if name.clicked() {
                             draw_on = Some(layer_key(layer));
                         }
+                        name.context_menu(|ui| {
+                            if ui.button("Solo this layer").clicked() {
+                                solo_target = Some(id);
+                                ui.close_menu();
+                            }
+                            if ui.button("Show all layers").clicked() {
+                                show_all = true;
+                                ui.close_menu();
+                            }
+                            if ui.button("Hide all layers").clicked() {
+                                hide_all = true;
+                                ui.close_menu();
+                            }
+                        });
                         cb
                     } else {
                         ui.checkbox(&mut shown, text)
                     };
-                    let cb = match pdk_name {
-                        Some((profile, _)) => cb.on_hover_text(format!(
-                            "Name from the built-in {profile} profile; the file has none"
-                        )),
+                    let cb = match pdk_tip {
+                        Some(tip) => cb.on_hover_text(tip),
                         None => cb,
                     };
                     if cb.changed() {

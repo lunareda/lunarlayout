@@ -252,10 +252,33 @@ fn run_gui(args: &[String]) -> Result<(), AppError> {
     .map_err(|e| AppError::Usage(e.to_string()))
 }
 
+/// True on macOS when launched from an installed `.app` bundle, so macOS keeps its bundle icon.
+#[cfg(target_os = "macos")]
+fn running_in_app_bundle() -> bool {
+    std::env::current_exe().ok().is_some_and(|p| {
+        p.parent()
+            .and_then(|d| d.file_name())
+            .is_some_and(|n| n == "MacOS")
+            && p.parent()
+                .and_then(|d| d.parent())
+                .and_then(|d| d.file_name())
+                .is_some_and(|n| n == "Contents")
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn running_in_app_bundle() -> bool {
+    false
+}
+
 /// The FerroLayout mark for the window and the task bar, drawn from the FerroMicro brand SVG
-/// (`assets/ferrolayout.svg`) by FerroSchem's `cargo xtask icons`. `None` (the system's default
-/// icon) if it cannot be decoded.
+/// (`assets/ferrolayout.svg`) by FerroSchem's `cargo xtask icons`. Inside a macOS `.app` bundle,
+/// returning `IconData::default()` tells `eframe` not to install its fallback `"e"` icon and to
+/// leave the bundle icon untouched.
 fn window_icon() -> Option<egui::IconData> {
+    if running_in_app_bundle() {
+        return Some(egui::IconData::default());
+    }
     #[cfg(target_os = "macos")]
     const PNG: &[u8] = include_bytes!("../assets/icon-macos-256.png");
     #[cfg(not(target_os = "macos"))]

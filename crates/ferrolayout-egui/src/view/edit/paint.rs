@@ -102,7 +102,11 @@ impl LayoutView<'_> {
                 let (points, closed) = outline(new);
                 draw(&points, closed);
             }
-            if state.edit.tool == EditTool::Select {
+            let grip = 8.0 / state.scale.max(1e-9);
+            let room = editor
+                .item_box(id)
+                .is_some_and(|b| b.width().max(b.height()) > 2.0 * grip);
+            if state.edit.tool == EditTool::Select && room {
                 for at in reshape::handles(new.as_ref().unwrap_or(kind)) {
                     let r = Rect::from_center_size(
                         state.to_screen(rect, at),
@@ -132,11 +136,12 @@ impl LayoutView<'_> {
             );
             painter.galley(at.min, text, self.style.accent);
         }
+        let alt = painter.ctx().input(|i| i.modifiers.alt);
         state
             .edit
             .notice
             .clone()
-            .or_else(|| self.describe_drag(state))
+            .or_else(|| self.describe_drag(state, alt))
             .or_else(|| self.describe_selection(editor))
     }
 
@@ -238,15 +243,16 @@ impl LayoutView<'_> {
         })
     }
 
-    fn describe_drag(&self, state: &LayoutViewState) -> Option<String> {
-        let (from, to) = match state.edit.drag? {
-            Drag::Move { from, to } | Drag::Reshape { from, to, .. } => (from, to),
+    fn describe_drag(&self, state: &LayoutViewState, alt: bool) -> Option<String> {
+        let (verb, from, to) = match state.edit.drag? {
+            Drag::Move { from, to } => (if alt { "Copy" } else { "Move" }, from, to),
+            Drag::Reshape { from, to, .. } => ("Resize", from, to),
             Drag::Draw { from, to } => return Some(self.sides(Some(from), to)),
             Drag::Pan | Drag::Select { .. } => return None,
         };
         let dbu = self.layout.dbu_um;
         Some(format!(
-            "Move by {:.3}, {:.3} um",
+            "{verb} by {:.3}, {:.3} um",
             (to.0 - from.0) * dbu,
             (to.1 - from.1) * dbu
         ))

@@ -212,11 +212,16 @@ impl Checks {
             Check::Extraction => format!("Extract {}", doc.editor.cell()),
             check => format!("Run {} on {}", check.label(), doc.editor.cell()),
         };
-        if ui
-            .add_enabled(ready, Button::new(label).truncate())
-            .clicked()
-        {
+        let mut run_btn = ui.add_enabled(ready, Button::new(label).truncate());
+        if no_netlist {
+            run_btn =
+                run_btn.on_disabled_hover_text("Choose a schematic netlist above to run LVS.");
+        }
+        if run_btn.clicked() {
             self.start(ui.ctx(), doc);
+        }
+        if no_netlist {
+            ui.weak("Choose a schematic netlist above to run LVS.");
         }
         if self.tools.is_none() {
             ui.weak("Looking for Magic, KLayout and Netgen...");

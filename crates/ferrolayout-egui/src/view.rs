@@ -186,6 +186,10 @@ pub struct LayoutViewState {
     snap_preview: Option<(f64, f64)>,
     /// Active box-zoom drag anchor in screen coordinates.
     box_zoom_start: Option<Pos2>,
+    /// Set when Escape cancels an in-progress box-zoom until the pointer button is released.
+    box_zoom_cancelled: bool,
+    /// True once the canvas has been interacted with, so shortcuts survive toolbar/panel clicks.
+    canvas_focused: bool,
     /// A place to show next frame, in micrometres.
     pending_um: Option<[f64; 4]>,
     /// The cell that place is in, when that is only about to be opened.
@@ -314,7 +318,9 @@ impl LayoutViewState {
         }
         self.highlight = None;
         self.found.clear();
-        self.box_zoom_start = None;
+        if self.box_zoom_start.take().is_some() {
+            self.box_zoom_cancelled = true;
+        }
         self.selected = None;
         self.ruler.active = false;
         self.ruler.draft_start = None;

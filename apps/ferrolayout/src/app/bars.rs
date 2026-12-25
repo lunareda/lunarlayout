@@ -82,21 +82,28 @@ impl FerroLayoutApp {
                 self.view.max_depth = depth;
             }
         }
-        if let Some(doc) = &self.doc
+        if let Some(doc) = &mut self.doc
             && !doc.markers.is_empty()
         {
             ui.separator();
             let count = doc.markers.len();
             let dbu = doc.editor.layout().dbu_um;
             ui.checkbox(&mut self.view.show_markers, format!("DRC ({count})"));
+            let mut step = 0_isize;
             if ui.small_button("<").clicked() {
-                self.view.step_marker(&doc.markers, -1, dbu);
+                step = -1;
             }
             if let Some(active) = self.view.active_marker {
                 ui.label(RichText::new(format!("{}/{count}", active + 1)).small());
             }
             if ui.small_button(">").clicked() {
-                self.view.step_marker(&doc.markers, 1, dbu);
+                step = 1;
+            }
+            if step != 0 {
+                if !doc.marked_cell.is_empty() && doc.editor.cell() != doc.marked_cell {
+                    self.to_open = Some(doc.marked_cell.clone());
+                }
+                self.view.step_marker(&doc.markers, step, dbu);
             }
         }
         let to_open = self.view.difference_tools(ui, &mut NoopControlSink);
@@ -168,8 +175,6 @@ impl FerroLayoutApp {
         if self.last_truncated {
             parts.push("Zoom in to see every shape".to_owned());
         }
-        let error = self.last_view_error.as_ref().or(self.status_error.as_ref());
-        parts.extend(error.map(|e| format!("Error: {e}")));
         parts.join("   ")
     }
 }

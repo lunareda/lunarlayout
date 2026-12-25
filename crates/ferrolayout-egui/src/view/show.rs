@@ -67,7 +67,10 @@ impl<'a> LayoutView<'a> {
         state: &mut LayoutViewState,
         sink: &mut dyn ControlSink,
     ) -> LayoutViewResponse {
-        let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        let (rect, response) = ui.allocate_exact_size(
+            ui.available_size(),
+            Sense::click_and_drag() | Sense::focusable_noninteractive(),
+        );
         sink.register_rect("layout.view", rect);
         let identity = Identity::of(&self);
         state.edit.follow_names(self.layout, &identity.cell);

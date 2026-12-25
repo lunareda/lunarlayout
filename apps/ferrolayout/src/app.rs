@@ -607,6 +607,32 @@ impl eframe::App for FerroLayoutApp {
             });
         });
         self.offer_left(ctx);
+        if let Some(err) = self
+            .last_view_error
+            .clone()
+            .or_else(|| self.status_error.clone())
+        {
+            let mut dismiss = false;
+            egui::TopBottomPanel::top("ferrolayout_error_banner").show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(format!("Error: {err}"))
+                                .small()
+                                .color(ui.visuals().error_fg_color),
+                        )
+                        .wrap(),
+                    );
+                    if ui.small_button("×").on_hover_text("Dismiss").clicked() {
+                        dismiss = true;
+                    }
+                });
+            });
+            if dismiss {
+                self.last_view_error = None;
+                self.status_error = None;
+            }
+        }
         // Every edge panel must be added before the central one, so the status bar shows what the
         // view reported last frame.
         egui::TopBottomPanel::bottom("ferrolayout_status").show(ctx, |ui| {

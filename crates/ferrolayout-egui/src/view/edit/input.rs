@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Mouse, touch and keyboard for the editing tools.
 
-use egui::{Key, Modifiers, PointerButton, Rect, Response, Ui};
+use egui::{CursorIcon, Key, Modifiers, PointerButton, Rect, Response, Ui};
 use ferrolayout::{PathEnds, ShapeKind, snap_display};
-use ferrolayout_engine::{Editor, shape_params};
+use ferrolayout_engine::{Editor, layer_key, shape_params};
 use serde_json::{Value, json};
 
 use super::super::{LayoutView, LayoutViewState};
@@ -110,6 +110,28 @@ impl LayoutView<'_> {
         } else if !response.dragged_by(main) {
             state.edit.drag = None;
         }
+        if response.hovered() || state.edit.drag.is_some() {
+            let icon = match state.edit.drag {
+                Some(Drag::Pan) => Some(CursorIcon::Grabbing),
+                Some(Drag::Move { .. }) => Some(if alt {
+                    CursorIcon::Copy
+                } else {
+                    CursorIcon::Grabbing
+                }),
+                Some(Drag::Reshape { .. }) => Some(CursorIcon::Move),
+                Some(Drag::Draw { .. }) => Some(CursorIcon::Crosshair),
+                Some(Drag::Select { .. }) => None,
+                None if space => Some(CursorIcon::Grab),
+                None if state.edit.tool != EditTool::Select => Some(CursorIcon::Crosshair),
+                None if raw.is_some_and(|p| Self::over_reshape_handle(editor, p, grip)) => {
+                    Some(CursorIcon::Move)
+                }
+                None => None,
+            };
+            if let Some(icon) = icon {
+                ui.ctx().set_cursor_icon(icon);
+            }
+        }
         if response.clicked_by(main)
             && let (Some(raw), Some(snapped)) = (raw, state.edit.pointer)
         {
@@ -143,6 +165,38 @@ impl LayoutView<'_> {
         }
     }
 
+    fn over_reshape_handle(editor: &Editor, p: (f64, f64), grip: f64) -> bool {
+        let Some((id, kind)) = only_shape(editor) else {
+            return false;
+        };
+        let room = editor
+            .item_box(id)
+            .is_some_and(|b| b.width().max(b.height()) > 2.0 * grip);
+        room && reshape::handles(kind)
+            .into_iter()
+            .any(|at| distance(at, p) <= grip)
+    }
+
+    fn ensure_draw_layer(&self, state: &mut LayoutViewState) {
+        if state.edit.layer.is_some() {
+            return;
+        }
+        if let Some(layer) = self
+            .layout
+            .layers
+            .iter()
+            .enumerate()
+            .find(|(idx, _)| {
+                u32::try_from(*idx)
+                    .is_ok_and(|raw| !state.hidden.contains(&ferrolayout::LayerId(raw)))
+            })
+            .map(|(_, l)| l)
+            .or_else(|| self.layout.layers.first())
+        {
+            state.edit.layer = Some(layer_key(layer));
+        }
+    }
+
     fn begin_drag(
         &self,
         editor: &Editor,
@@ -155,6 +209,9 @@ impl LayoutView<'_> {
         let snapped = self.snapped(editor, state, from);
         match state.edit.tool {
             tool if tool.draws_box() => {
+                if !(tool == EditTool::Erase && state.edit.erase_all) {
+                    self.ensure_draw_layer(state);
+                }
                 return Drag::Draw {
                     from: snapped,
                     to: snapped,
@@ -438,15 +495,24 @@ impl LayoutView<'_> {
             state.edit.push("layout.wire.add", wire);
             return;
         }
-        let mut points = std::mem::take(&mut state.edit.draft);
         let is_path = state.edit.tool == EditTool::Path;
+        let min_pts = if is_path { 2 } else { 3 };
+        let mut preview = state.edit.draft.clone();
         if !is_path {
-            close_outline(&mut points, state.edit.angles);
+            close_outline(&mut preview, state.edit.angles);
         }
-        if points.len() < if is_path { 2 } else { 3 } {
+        if preview.len() < min_pts {
+            if !state.edit.draft.is_empty() {
+                state.edit.notice = Some(if is_path {
+                    "Click at least 2 points to finish a path (Esc cancels)".to_owned()
+                } else {
+                    "Click at least 3 points to finish a polygon (Esc cancels)".to_owned()
+                });
+            }
             return;
         }
-        let points = points.into_iter().map(point).collect();
+        state.edit.draft.clear();
+        let points = preview.into_iter().map(point).collect();
         if is_path {
             #[allow(clippy::cast_possible_truncation)] // the cast saturates, and 0 is refused
             let width = (state.edit.width_um / self.layout.dbu_um).round() as i32;
@@ -465,6 +531,7 @@ impl LayoutView<'_> {
     }
 
     fn add_shape(&self, state: &mut LayoutViewState, kind: &ShapeKind) {
+        self.ensure_draw_layer(state);
         let Some(layer) = state.edit.layer.clone() else {
             state.edit.notice = Some(NO_LAYER.to_owned());
             return;
@@ -531,9 +598,11 @@ impl LayoutView<'_> {
                 state.set_edit_tool(tool);
             }
         }
-        for (key, up) in [(Key::U, true), (Key::D, false)] {
-            if pressed(key) {
-                state.change_layer(editor, up);
+        if state.edit.tool == EditTool::Path {
+            for (key, up) in [(Key::U, true), (Key::D, false)] {
+                if pressed(key) {
+                    state.change_layer(editor, up);
+                }
             }
         }
         // With the ruler in hand, nothing on screen says that keys would change the selection.

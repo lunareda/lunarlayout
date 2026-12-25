@@ -37,13 +37,19 @@ pub fn edit_tools(
         label.map_or_else(|| what.to_owned(), |l| format!("{what}: {l}"))
     };
     let undo = editor.undo_label();
+    let has_draft = !state.edit.draft.is_empty();
     if button(
         ui,
         "layout.undo",
         "Undo",
-        undo.is_some(),
-        &step("Undo", undo),
-    ) {
+        undo.is_some() || has_draft,
+        &if has_draft {
+            "Undo last point".to_owned()
+        } else {
+            step("Undo", undo)
+        },
+    ) && !state.edit.pop_corner()
+    {
         state.edit.push("layout.undo", Value::Null);
     }
     let redo = editor.redo_label();

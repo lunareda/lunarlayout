@@ -311,6 +311,10 @@ impl EditState {
         self.pasting = None;
     }
 
+    pub(in crate::view) fn is_panning(&self) -> bool {
+        self.drag == Some(Drag::Pan)
+    }
+
     fn is_busy(&self) -> bool {
         !self.draft.is_empty() || matches!(self.drag, Some(d) if d != Drag::Pan)
     }

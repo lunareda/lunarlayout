@@ -592,3 +592,57 @@ fn a_device_is_drawn_by_its_size_and_follows_the_schematic() -> Result {
     assert_eq!(changed(&s), Some(0));
     Ok(())
 }
+
+#[test]
+fn draw_auto_picks_layer_and_enter_keeps_partial_polygon_draft() -> Result {
+    let mut s = Screen::new()?;
+    s.editor = Editor::blank("test", "top", Some("sky130A"))?;
+    s.view = LayoutViewState::new();
+    s.frame(vec![])?;
+    assert!(s.view.edit.layer.is_none());
+    s.key(Key::B, Modifiers::NONE)?;
+    s.drag((1.0, 1.0), (3.0, 2.0), Modifiers::NONE)?;
+    assert!(
+        s.view.edit.layer.is_some(),
+        "drawing a box without a chosen layer should pick a visible layer"
+    );
+    assert_eq!(s.shapes().len(), 1);
+
+    // Pressing Enter with fewer than 3 polygon points keeps the draft instead of destroying it.
+    s.key(Key::O, Modifiers::NONE)?;
+    s.click(5.0, 1.0)?;
+    s.click(7.0, 1.0)?;
+    s.key(Key::Enter, Modifiers::NONE)?;
+    assert_eq!(s.shapes().len(), 1);
+    s.click(7.0, 3.0)?;
+    s.key(Key::Enter, Modifiers::NONE)?;
+    assert_eq!(
+        s.shapes().len(),
+        2,
+        "partial polygon draft should survive early Enter and finish on the 3rd point"
+    );
+    Ok(())
+}
+
+#[test]
+fn shortcuts_keep_working_after_pointer_leaves_canvas() -> Result {
+    let mut s = Screen::new()?;
+    s.key(Key::B, Modifiers::NONE)?;
+    s.drag((1.0, 1.0), (3.0, 2.0), Modifiers::NONE)?;
+    assert_eq!(s.shapes().len(), 1);
+
+    // Move pointer off the canvas (e.g. onto a toolbar/sidebar) and press Cmd/Ctrl+Z.
+    s.frame(vec![Event::PointerMoved(Pos2::new(2.0, 2.0))])?;
+    s.frame(vec![Event::Key {
+        key: Key::Z,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::COMMAND,
+    }])?;
+    assert!(
+        s.shapes().is_empty(),
+        "Undo must work even after the pointer leaves the canvas"
+    );
+    Ok(())
+}

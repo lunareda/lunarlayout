@@ -66,11 +66,22 @@ impl FerroLayoutApp {
             ui.label(RichText::new(title).strong());
             ui.label(text);
             ui.add_space(8.0);
+            let enter = ctx.input(|i| i.key_pressed(egui::Key::Enter));
+            let is_destructive_yes = !matches!(ask, Ask::Unsaved(_));
             ui.horizontal(|ui| {
-                let yes = ui.button(yes).clicked();
-                let no = no.is_some_and(|no| ui.button(no).clicked());
-                let cancel = ui.button("Cancel").clicked();
-                (yes, no, cancel)
+                if is_destructive_yes {
+                    let no = no.is_some_and(|no| ui.button(no).clicked());
+                    let yes = ui
+                        .button(RichText::new(yes).color(ui.visuals().error_fg_color))
+                        .clicked();
+                    let cancel = ui.button("Cancel").clicked();
+                    (yes, no, cancel)
+                } else {
+                    let yes = ui.button(RichText::new(yes).strong()).clicked() || enter;
+                    let no = no.is_some_and(|no| ui.button(no).clicked());
+                    let cancel = ui.button("Cancel").clicked();
+                    (yes, no, cancel)
+                }
             })
             .inner
         });

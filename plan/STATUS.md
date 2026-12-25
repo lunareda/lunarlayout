@@ -7,6 +7,26 @@ The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-pl
 [ADR 0001](./adr/0001-layout-editor.md). All slices are done, and so are the ten features of its second part, tagged
 `v0.4.0`. The newest tag is `v0.4.4`.
 
+## Usability and editing polish (2026-12-25)
+- **Canvas navigation and shortcuts:** kept canvas shortcuts active after clicking the toolbar or
+  moving the pointer outside the canvas, prevented `Shift + Space + drag` from triggering box-zoom
+  while panning, added `Grab` / `Grabbing` / `Crosshair` / `Move` / `Copy` cursor feedback, locked
+  horizontal two-finger trackpad swipes to pan with clamped wheel zoom, and added `Cmd/Ctrl + +/-`
+  zoom shortcuts.
+- **Editing flow:** auto-pick the first visible layer when starting to draw with no active layer,
+  keep partial polygon/path drafts intact with a notice when pressing `Enter` too early, keep toolbar
+  Undo consistent with `Cmd/Ctrl+Z` (popping draft corners first), restrict `U`/`D` via stepping to
+  Path mode, hide reshape handles on tiny shapes, and show `"Copy by ..."` when holding `Alt` while
+  moving.
+- **Panels and dialogs:** attached layer right-click menu (`Solo` / `Show all` / `Hide all`) and PDK
+  tooltip to the layer name label in edit mode, placed safe `"Save As..."` before destructive
+  `"Replace"` in the overwrite prompt, switched back to `marked_cell` when stepping DRC markers,
+  moved errors into a wrapped dismissible banner, explained disabled LVS when no netlist is loaded,
+  and preserved the native `.app` bundle icon on macOS.
+- *Checked:* `cargo fmt`, `cargo clippy --workspace --all-targets -D warnings`,
+  `cargo test --workspace` (including 2 new regression tests), `cargo xtask` checks (`layers`,
+  `brand-check`, `ui-components`, `headers`). *Not checked:* desktop window by hand.
+
 ## `v0.4.4`: extraction with parts off the chip, and older Netgen (2026-12-25)
 - **Netgen before 1.5.230** (Ubuntu 26.04 has 1.5.133) writes no "Final result:", and does not say there when only the pins of the top cells
   differ. A report without it is a match only when the lines about the pins and the device classes come right before the verdict
