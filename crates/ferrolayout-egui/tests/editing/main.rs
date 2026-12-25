@@ -340,6 +340,18 @@ fn the_tools_fit_a_narrow_window() -> Result {
     Ok(())
 }
 
+/// Ctrl+S saves in the host application. Pressed and let go within one slow frame, it also used to
+/// pick the Device tool, whose key is S.
+#[test]
+fn a_shortcut_of_the_host_does_not_change_the_tool() -> Result {
+    let mut s = Screen::new()?;
+    s.key(Key::B, Modifiers::NONE)?;
+    s.key(Key::S, Modifiers::COMMAND)?;
+    s.drag((1.0, 1.0), (3.0, 2.0), Modifiers::NONE)?;
+    assert_eq!(s.shapes(), vec![vec![(10, 10), (30, 20)]], "still Box");
+    Ok(())
+}
+
 /// A list opened a second time used to start with the text typed the first time.
 #[test]
 fn a_list_opened_again_starts_with_an_empty_filter() -> Result {

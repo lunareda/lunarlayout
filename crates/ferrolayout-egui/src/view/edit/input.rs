@@ -6,6 +6,7 @@ use ferrolayout::{PathEnds, ShapeKind, snap_display};
 use ferrolayout_engine::{Editor, layer_key, shape_params};
 use serde_json::{Value, json};
 
+use super::super::input::pressed_alone;
 use super::super::{LayoutView, LayoutViewState};
 use super::{
     Drag, EditTool, close_outline, constrain, hidden_keys, on_grid, only_shape, point, reshape,
@@ -574,14 +575,8 @@ impl LayoutView<'_> {
             state.edit.push("layout.cell.group", Value::Null);
         }
         state.follow_clipboard(ui, editor);
-        let (shift, other) = ui.input(|i| {
-            let m = i.modifiers;
-            (m.shift, m.command || m.ctrl || m.alt)
-        });
-        if other {
-            return false;
-        }
-        let pressed = |key| ui.input(|i| i.key_pressed(key));
+        let shift = ui.input(|i| i.modifiers.shift);
+        let pressed = |key| ui.input(|i| pressed_alone(i, key));
         for (key, tool) in [
             (Key::V, EditTool::Select),
             (Key::B, EditTool::Box),

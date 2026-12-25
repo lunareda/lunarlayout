@@ -27,6 +27,12 @@ The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-pl
   `cargo test --workspace` (including 2 new regression tests), `cargo xtask` checks (`layers`,
   `brand-check`, `ui-components`, `headers`). *Not checked:* desktop window by hand.
 
+## Shortcuts of the host pick no tool (2026-12-25)
+Ctrl+S in FerroSchem, pressed and let go within one slow frame, also picked the Device tool, whose key is S. Every key now asks the key press
+itself whether Cmd, Ctrl or Alt was held (`pressed_alone` in `view/input.rs`). It waits for the next tag.
+*Checked:* the tests and on screen in FerroSchem on Ubuntu 26.04, before the merge with the polish below; after it only `fmt` and clippy.
+**Still to do:** `cargo test --workspace` on the merged code.
+
 ## `v0.4.4`: extraction with parts off the chip, and older Netgen (2026-12-25)
 - **Netgen before 1.5.230** (Ubuntu 26.04 has 1.5.133) writes no "Final result:", and does not say there when only the pins of the top cells
   differ. A report without it is a match only when the lines about the pins and the device classes come right before the verdict

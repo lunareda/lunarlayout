@@ -2,11 +2,22 @@
 //! Pointer, touch and keyboard input for the layout view: pan, zoom, box-zoom, pinch, rulers,
 //! shape selection and shortcuts.
 
-use egui::{CursorIcon, Key, Modifiers, PointerButton, Rect, Response, Ui, Vec2};
+use egui::{
+    CursorIcon, Event, InputState, Key, Modifiers, PointerButton, Rect, Response, Ui, Vec2,
+};
 use ferrolayout::{BBox, hit_test_display, layer_looks, snap_display};
 
 use super::{LayoutView, LayoutViewState, MIN_BOX_ZOOM_PX, PAN_STEP};
 use crate::controls::Tool;
+
+/// Whether the key was pressed without Cmd, Ctrl or Alt: those shortcuts belong to the host
+/// application. The press itself says what was held; by the end of a slow frame it is let go.
+pub(super) fn pressed_alone(input: &InputState, key: Key) -> bool {
+    input.events.iter().any(|event| {
+        matches!(event, Event::Key { key: k, pressed: true, modifiers: m, .. }
+            if *k == key && !(m.command || m.ctrl || m.alt))
+    })
+}
 
 impl LayoutView<'_> {
     pub(super) fn follow_input(
@@ -222,63 +233,59 @@ impl LayoutView<'_> {
             state.zoom_by(0.8);
         }
         ui.input(|i| {
-            // Other shortcuts with Cmd, Ctrl or Alt belong to the host application.
-            if i.modifiers.command || i.modifiers.ctrl || i.modifiers.alt {
-                return;
-            }
-            if i.key_pressed(Key::F) {
+            if pressed_alone(i, Key::F) {
                 state.fit_pending = true;
             }
-            if i.key_pressed(Key::G) {
+            if pressed_alone(i, Key::G) {
                 state.show_grid = !state.show_grid;
             }
-            if i.key_pressed(Key::M) {
+            if pressed_alone(i, Key::M) {
                 state.show_markers = !state.show_markers;
             }
-            if i.key_pressed(Key::R) {
+            if pressed_alone(i, Key::R) {
                 state.toggle_tool(Tool::Ruler);
                 state.snap_preview = None;
             }
-            if i.key_pressed(Key::N) {
+            if pressed_alone(i, Key::N) {
                 state.toggle_tool(Tool::Net);
             }
-            if i.key_pressed(Key::X) {
+            if pressed_alone(i, Key::X) {
                 state.toggle_tool(Tool::Section);
             }
-            if i.key_pressed(Key::K) {
+            if pressed_alone(i, Key::K) {
                 state.ruler.clear();
             }
-            if i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals) {
+            if pressed_alone(i, Key::Plus) || pressed_alone(i, Key::Equals) {
                 state.zoom_by(1.25);
             }
-            if i.key_pressed(Key::Minus) {
+            if pressed_alone(i, Key::Minus) {
                 state.zoom_by(0.8);
             }
-            if i.key_pressed(Key::Num0) {
+            if pressed_alone(i, Key::Num0) {
                 state.max_depth = Some(0);
             }
-            if i.key_pressed(Key::Num1) {
+            if pressed_alone(i, Key::Num1) {
                 state.max_depth = Some(1);
             }
-            if i.key_pressed(Key::Num2) {
+            if pressed_alone(i, Key::Num2) {
                 state.max_depth = Some(2);
             }
-            if i.key_pressed(Key::F2) {
+            if pressed_alone(i, Key::F2) {
                 state.max_depth = None;
             }
             if nudged {
                 return;
             }
-            if i.key_pressed(Key::ArrowLeft) {
+            if pressed_alone(i, Key::ArrowLeft) {
                 state.pan_by(rect.size(), Vec2::new(-PAN_STEP, 0.0));
             }
-            if i.key_pressed(Key::ArrowRight) {
+            if pressed_alone(i, Key::ArrowRight) {
                 state.pan_by(rect.size(), Vec2::new(PAN_STEP, 0.0));
             }
-            if i.key_pressed(Key::ArrowUp) {
+            if pressed_alone(i, Key::ArrowUp) {
                 state.pan_by(rect.size(), Vec2::new(0.0, PAN_STEP));
             }
-            if i.key_pressed(Key::ArrowDown) {
+            if pressed_alone(i, Key::ArrowDown) {
                 state.pan_by(rect.size(), Vec2::new(0.0, -PAN_STEP));
             }
         });
