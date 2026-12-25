@@ -308,7 +308,9 @@ fn judge(report: &mut LvsReport, json: &str) {
         Verdict::Mismatch => LvsStatus::Mismatch,
         Verdict::Unknown => {
             report.problems.push(if report.result.is_empty() {
-                "Netgen ended without a result".to_owned()
+                "Netgen ended without a result. Before version 1.5.230 it does not say when only the \
+                 pins differ; a newer one does"
+                    .to_owned()
             } else {
                 "Netgen's result is not understood".to_owned()
             });

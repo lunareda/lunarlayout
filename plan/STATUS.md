@@ -5,6 +5,14 @@ The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-pl
 [ADR 0001](./adr/0001-layout-editor.md). All slices are done, and so are the ten features of its second part, tagged
 `v0.4.0`. The newest tag is `v0.4.3`.
 
+## After `v0.4.3` (2026-12-25, not tagged yet)
+- **Netgen before 1.5.230** (Ubuntu 26.04 has 1.5.133) writes no "Final result:", and does not say there when only the pins of the top cells
+  differ. A report without it is a match only when the lines about the pins and the device classes come right before the verdict
+  (`old_result` in `tools/netgen.rs`). Anything else is "not complete", with a word on the version.
+  *Checked* with reports of 1.5.334 rewritten in the old form: a match, an extra pin, a renamed pin. *Not checked:* a real 1.5.133.
+- **`VerifyError::WhichPdk(names)`** when more than one PDK suits the layout, so that each app can offer the names in its own way. The
+  command line names `--pdk`.
+
 ## `v0.4.3`: fixes from the review of `v0.4.2` (2026-12-24)
 [review-0.4.2-fixes.md](./review-0.4.2-fixes.md) has every claim, how it was checked, and what was not valid.
 - **No lost or wrong work:** what is typed in a field goes to the cell it was typed for, and before the button that was

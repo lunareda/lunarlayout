@@ -8,6 +8,7 @@ use std::process::ExitCode;
 
 use ferrolayout_verify::{
     DrcReport, DrcStatus, LvsReport, LvsStatus, MAX_TIMEOUT_MS, NativeToolHost, PexReport, Tool,
+    VerifyError,
 };
 use serde_json::{Value, json};
 
@@ -95,7 +96,14 @@ pub fn check(check: Check, args: &[String]) -> Result<ExitCode, AppError> {
     }
 
     let host = NativeToolHost::default();
-    let done = run(&host, Subject::File(layout), cell.as_deref(), &settings)?;
+    let done =
+        run(&host, Subject::File(layout), cell.as_deref(), &settings).map_err(|e| match e {
+            VerifyError::WhichPdk(names) => usage(format!(
+                "which PDK? more than one suits the layout; pass --pdk with one of: {}",
+                names.join(", ")
+            )),
+            other => other.into(),
+        })?;
     let (mut out, code, text, full_log) = match &done.report {
         Report::Drc(r) => {
             let listed: Vec<Value> = r

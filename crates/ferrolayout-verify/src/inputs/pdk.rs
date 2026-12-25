@@ -69,12 +69,12 @@ pub fn find_pdk(
         Some(n) => n,
         None => match installed.as_slice() {
             [only] => only.clone(),
-            _ => {
+            [] => {
                 return Err(VerifyError::Invalid(format!(
-                    "which PDK? pass `pdk`; installed in `{root}`: {}",
-                    list(&installed)
+                    "no PDK is installed in `{root}`"
                 )));
             }
+            _ => return Err(VerifyError::WhichPdk(installed)),
         },
     };
     if !installed.contains(&name) {

@@ -29,6 +29,35 @@ fn only_known_good_words_are_a_match() {
     assert_eq!(parse_summary("no result").verdict, Verdict::Unknown);
 }
 
+/// Netgen 1.5.133, which Ubuntu 26.04 has: no "Final result:", and the last words say nothing of pins.
+#[test]
+fn an_old_report_is_a_match_only_with_the_pins_of_the_top_cells() {
+    let inner = "Circuits match uniquely.\n\nSubcircuit pins:\nCell pin lists are equivalent.\n\
+                 Device classes inv and inv are equivalent.\n\nSubcircuit summary:\n";
+    let verdict = |end: &str| parse_summary(&format!("{inner}{end}")).verdict;
+    let same = "Cell pin lists are equivalent.\nDevice classes top and top are equivalent.\n";
+    assert_eq!(
+        verdict(&format!("{same}Circuits match uniquely.\n")),
+        Verdict::Match
+    );
+    for bad in [
+        format!("{same}Circuits match uniquely.\nProperty errors were found.\n"),
+        format!("{same}Circuits match uniquely.\nThe following cells had property errors: inv\n"),
+        "Netlists do not match.\n".to_owned(),
+    ] {
+        assert_eq!(verdict(&bad), Verdict::Mismatch, "{bad}");
+    }
+    for unknown in [
+        "Cell pin lists for top and top altered to match.\nCircuits match uniquely.\n",
+        "Cell pin lists for top and top altered to match.\n\
+         Device classes top and top are equivalent.\nCircuits match uniquely.\n",
+        "Cell pin lists are equivalent.\n",
+        "",
+    ] {
+        assert_eq!(verdict(unknown), Verdict::Unknown, "{unknown}");
+    }
+}
+
 /// Cut from real reports: a changed width, a deleted transistor, a renamed pin.
 #[test]
 fn differences_name_both_sides() -> Result<(), String> {

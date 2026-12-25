@@ -68,6 +68,9 @@ pub enum VerifyError {
     Failed(String),
     #[error("invalid request: {0}")]
     Invalid(String),
+    /// More than one installed PDK suits the layout. A host can offer these names.
+    #[error("which PDK? more than one suits the layout; name the one it is drawn for: {}", .0.join(", "))]
+    WhichPdk(Vec<String>),
     #[error("limit exceeded: {0}")]
     LimitExceeded(String),
 }

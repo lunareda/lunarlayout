@@ -4,6 +4,9 @@
 //! Netgen ends with exit code 0 whatever it found, and prints "Circuits match uniquely." also when a
 //! width is wrong, with the bad news on the next line. So the verdict is a list of known good lines:
 //! every line of the final result has to be on it. A line nobody expected can then never become a match.
+//!
+//! Netgen before 1.5.230 writes no "Final result:", and its last words do not say when the pins of the
+//! top cells differ; see [`old_result`].
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -72,7 +75,7 @@ pub(crate) fn parse_summary(report: &str) -> Summary {
     let block = report
         .rfind("Final result:")
         .and_then(|i| report.get(i + "Final result:".len()..))
-        .unwrap_or("");
+        .unwrap_or_else(|| old_result(report));
     let lines: Vec<&str> = block
         .lines()
         .map(str::trim)
@@ -106,6 +109,36 @@ pub(crate) fn parse_summary(report: &str) -> Summary {
         }),
         text: lines.join(" "),
         not_compared,
+    }
+}
+
+/// The result in a report of Netgen before 1.5.230: what follows the last line that calls two cells
+/// equivalent. Netgen writes that line only after it matched the pins, and only when all of them are the
+/// same is the one before it "Cell pin lists are equivalent." Without both there is no result, unless the
+/// report ends with a mismatch.
+fn old_result(report: &str) -> &str {
+    let mut before = "";
+    let mut rest = "";
+    let mut end = 0;
+    for line in report.split_inclusive('\n') {
+        end += line.len();
+        let line = line.trim();
+        if line.starts_with("Device classes ") && line.ends_with(" are equivalent.") {
+            rest = if before == "Cell pin lists are equivalent." {
+                report.get(end..).unwrap_or("")
+            } else {
+                ""
+            };
+        }
+        if !line.is_empty() {
+            before = line;
+        }
+    }
+    let last = |text: &str| report.trim_end().ends_with(text);
+    if last("Netlists do not match.") {
+        "Netlists do not match."
+    } else {
+        rest
     }
 }
 

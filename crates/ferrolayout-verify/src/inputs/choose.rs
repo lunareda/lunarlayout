@@ -156,9 +156,8 @@ fn choose(
         ([only], _) => find_pdk(host, Some(only), choice.root),
         ([], Ok(pdk)) => Err(wrong(&pdk.name)),
         ([], Err(e)) => Err(e),
-        (many, _) => Err(VerifyError::Invalid(format!(
-            "which PDK? the layout suits more than one; pass `pdk` as one of: {}",
-            many.join(", ")
-        ))),
+        (many, _) => Err(VerifyError::WhichPdk(
+            many.iter().map(|&name| name.to_owned()).collect(),
+        )),
     }
 }
