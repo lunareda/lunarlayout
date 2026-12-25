@@ -1114,7 +1114,7 @@ dependencies = [
 
 [[package]]
 name = "ferrolayout"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "i_overlay",
  "miniz_oxide 0.8.9",
@@ -1125,7 +1125,7 @@ dependencies = [
 
 [[package]]
 name = "ferrolayout-app"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "eframe",
  "egui",
@@ -1142,7 +1142,7 @@ dependencies = [
 
 [[package]]
 name = "ferrolayout-egui"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "egui",
  "ferrolayout",
@@ -1153,7 +1153,7 @@ dependencies = [
 
 [[package]]
 name = "ferrolayout-engine"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "base64 0.22.1",
  "ferrolayout",
@@ -1163,7 +1163,7 @@ dependencies = [
 
 [[package]]
 name = "ferrolayout-verify"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "ferrolayout",
  "serde",
@@ -4348,7 +4348,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.4.3"
+version = "0.4.4"
 
 [[package]]
 name = "yoke"

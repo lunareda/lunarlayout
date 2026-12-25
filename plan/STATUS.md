@@ -3,9 +3,9 @@
 ## Active focus
 The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-plan.md),
 [ADR 0001](./adr/0001-layout-editor.md). All slices are done, and so are the ten features of its second part, tagged
-`v0.4.0`. The newest tag is `v0.4.3`.
+`v0.4.0`. The newest tag is `v0.4.4`.
 
-## After `v0.4.3` (2026-12-25, not tagged yet)
+## `v0.4.4`: extraction with parts off the chip, and older Netgen (2026-12-25)
 - **Netgen before 1.5.230** (Ubuntu 26.04 has 1.5.133) writes no "Final result:", and does not say there when only the pins of the top cells
   differ. A report without it is a match only when the lines about the pins and the device classes come right before the verdict
   (`old_result` in `tools/netgen.rs`). Anything else is "not complete", with a word on the version.
