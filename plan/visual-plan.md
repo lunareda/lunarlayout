@@ -1,7 +1,7 @@
 # Plan: A Readable Layout View (FerroLayout visual track)
 
 Status: **Proposal (2026-12-20)**, feasibility study only, nothing built yet. Work lands in
-`ferro-eda/ferrolayout` after the split (see [viewer-upgrade-and-split.md](./viewer-upgrade-and-split.md)); estimates
+`ferromicro/ferrolayout` after the split (see [viewer-upgrade-and-split.md](./viewer-upgrade-and-split.md)); estimates
 are in agent hours.
 
 ## 1. Why the view is hard to read

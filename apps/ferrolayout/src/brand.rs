@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The FerroLayout mark from the FerroEDA brand files (`assets/ferrolayout.svg` and its small
+//! The FerroLayout mark from the FerroMicro brand files (`assets/ferrolayout.svg` and its small
 //! favicon version), drawn as shapes on its 64x64 grid so it is sharp at any size in the toolbar.
 //! The colours are the mark's own Gruvbox values, the same in every theme. FerroSchem draws the
 //! same mark on its Start page and layout panel.

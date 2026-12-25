@@ -6,7 +6,7 @@ use egui::{Color32, Rect};
 
 /// Records interactive control rectangles for host-level layout snapshots and automated QA.
 ///
-/// Mirrors `ferrowave-egui`'s `ControlSink` so FerroSchem can implement it for
+/// Mirrors `ferrosignal-egui`'s `ControlSink` so FerroSchem can implement it for
 /// `ShellLayoutSnapshot` while standalone hosts can pass [`NoopControlSink`].
 pub trait ControlSink {
     fn register_rect(&mut self, id: &str, rect: Rect);

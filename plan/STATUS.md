@@ -1,5 +1,7 @@
 # FerroLayout status
 
+On 2026-12-25 FerroEDA became FerroMicro and FerroWave became FerroSignal; the repository is `ferromicro/ferrolayout`.
+
 ## Active focus
 The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-plan.md),
 [ADR 0001](./adr/0001-layout-editor.md). All slices are done, and so are the ten features of its second part, tagged
@@ -248,13 +250,13 @@ their layers have no GDSII numbers.
   shapes, placements, selection, move, copy, turn, delete, change layer, batches, undo and redo.
 - **`ferrolayout exec [file.gds] --commands edits.json -o out.gds`** edits without a window. Files are
   replaced safely, as FerroSchem does it.
-- `cargo xtask ui-components` looked in a folder of FerroWave's and so checked nothing; it now checks
+- `cargo xtask ui-components` looked in a folder of FerroSignal's and so checked nothing; it now checks
   the widget, and fails when it finds no files.
 - FerroSchem builds on these crates without a change, and its layout tests pass (tried in a copy). It
   stays on `v0.1.1`.
 
 ## The viewer (2026-12-20)
-- Imported from FerroSchem (`ferro-eda/ferroschem`, branch `feat/ferrolayout-viewer`, commit
+- Imported from FerroSchem (`ferromicro/ferroschem`, branch `feat/ferrolayout-viewer`, commit
   `c14473e`), where it was built as `crates/layout-view` and `crates/layout-view-egui`. Design:
   FerroSchem's ADR 0034 and `plan/ferrolayout-plan.md`, `plan/ferrolayout-visual-plan.md`.
 - `ferrolayout`: GDSII (also gzipped), Magic, `.lyp` and `.lyrdb` readers with size limits; cell

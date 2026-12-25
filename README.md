@@ -4,7 +4,7 @@ A fast, pure-Rust IC layout viewer and editor. It reads GDSII (`.gds`, `.gds.gz`
 (`.lef`, `.def`), Magic (`.mag`), KLayout layer properties (`.lyp`), and KLayout marker databases (`.lyrdb`), and writes GDSII
 without losing anything it read.
 
-Part of the FerroEDA suite alongside FerroSchem and FerroWave.
+Part of the FerroMicro suite alongside FerroSchem and FerroSignal.
 
 ## Workspace layout
 - `crates/ferrolayout` — core layout model, bounded readers, GDSII writer, cell hierarchy, display list,
@@ -60,7 +60,7 @@ How to draw, wire and check a layout: [`docs/guide.md`](docs/guide.md). Plans: [
 FerroLayout started as a fast read-only viewer and is now a layout editor for open silicon. Goals:
 - Streaming load of large GDSII and OASIS files.
 - GPU-accelerated navigation on desktop and in the browser.
-- Layout and schematic as one with [FerroSchem](https://github.com/ferro-eda/ferroschem): a net or device
+- Layout and schematic as one with [FerroSchem](https://github.com/ferromicro/ferroschem): a net or device
   picked in one is shown in the other (done), and wires that follow the schematic (to come).
 - One command engine for people, scripts and agents, as in FerroSchem.
 

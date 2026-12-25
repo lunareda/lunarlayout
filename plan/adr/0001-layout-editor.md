@@ -2,7 +2,7 @@
 
 Status: Accepted in direction (owner, 2026-12-22); the details below are open to change until
 `v0.2.0` is tagged. Extends FerroSchem's
-[ADR 0034](https://github.com/ferro-eda/ferroschem/blob/main/plan/adr/0034-ferrolayout-architecture.md).
+[ADR 0034](https://github.com/ferromicro/ferroschem/blob/main/plan/adr/0034-ferrolayout-architecture.md).
 
 ## Context
 FerroLayout reads and shows layouts. People still need Magic or KLayout to draw one. The owner wants

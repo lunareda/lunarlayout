@@ -252,7 +252,7 @@ fn run_gui(args: &[String]) -> Result<(), AppError> {
     .map_err(|e| AppError::Usage(e.to_string()))
 }
 
-/// The FerroLayout mark for the window and the task bar, drawn from the FerroEDA brand SVG
+/// The FerroLayout mark for the window and the task bar, drawn from the FerroMicro brand SVG
 /// (`assets/ferrolayout.svg`) by FerroSchem's `cargo xtask icons`. `None` (the system's default
 /// icon) if it cannot be decoded.
 fn window_icon() -> Option<egui::IconData> {

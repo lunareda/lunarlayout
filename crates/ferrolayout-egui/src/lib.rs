@@ -2,7 +2,7 @@
 //! An egui widget that shows and edits a chip layout, with the markers of a design rule check
 //! drawn over it.
 //!
-//! Like the FerroWave viewer widget, this crate knows nothing of FerroSchem: it depends only on
+//! Like the FerroSignal viewer widget, this crate knows nothing of FerroSchem: it depends only on
 //! egui and the layout crates below it, and takes its chrome colours from the host.
 //!
 //! ### Use
