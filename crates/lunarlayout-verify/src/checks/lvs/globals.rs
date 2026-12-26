@@ -71,6 +71,22 @@ pub(super) fn as_pins(spice: &str, top: &str) -> String {
     out
 }
 
+/// Pins of cell `of_schematic` in `spice` that cell `of_layout` of `layout` does not have.
+pub(super) fn pins_without_label(
+    spice: &str,
+    of_schematic: &str,
+    layout: &str,
+    of_layout: &str,
+) -> Vec<String> {
+    let spice = Cell::all(&cards(spice));
+    let layout = Cell::all(&cards(layout));
+    let (Some(wanted), Some(found)) = (spice.get(&key(of_schematic)), layout.get(&key(of_layout)))
+    else {
+        return Vec::new();
+    };
+    wanted.pins.difference(&found.pins).cloned().collect()
+}
+
 /// Nets that are one net in `layout` but one of its own in several cells of `spice`, with the cells.
 ///
 /// So it is with a supply that parts name in a property: only the supply symbol of a testbench makes it

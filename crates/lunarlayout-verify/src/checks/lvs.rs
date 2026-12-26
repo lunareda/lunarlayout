@@ -117,6 +117,31 @@ impl LvsReport {
 }
 
 impl LvsReport {
+    /// Say so when only pins differ: as many devices and nets on both sides, and Netgen failing on
+    /// the pins alone. A block whose supply rails have no labels looks like that.
+    fn explain_pins(&mut self, schematic: &SchematicNetlist<'_>) {
+        if self.status != LvsStatus::Mismatch
+            || !self.result.contains("failed pin matching")
+            || self.devices.layout != self.devices.schematic
+            || self.nets.layout != self.nets.schematic
+        {
+            return;
+        }
+        let missing = globals::pins_without_label(
+            schematic.spice,
+            schematic.cell,
+            &self.layout_netlist,
+            &self.layout_cell,
+        );
+        if !missing.is_empty() {
+            self.notes.push(format!(
+                "there are as many devices and nets on both sides, and only the pins differ: \
+                 the layout has no pin named `{}`. Label these nets in the layout",
+                missing.join("`, `")
+            ));
+        }
+    }
+
     /// Say so when a mismatch can come from a supply that only the testbench makes global.
     fn explain_nets_kept_apart(&mut self, schematic: &SchematicNetlist<'_>) {
         if self.status != LvsStatus::Mismatch {
@@ -239,6 +264,7 @@ pub fn run_lvs(
     if !report.problems.is_empty() && report.status == LvsStatus::Match {
         report.status = LvsStatus::Incomplete;
     }
+    report.explain_pins(&schematic);
     report.explain_nets_kept_apart(&schematic);
     Ok(report)
 }

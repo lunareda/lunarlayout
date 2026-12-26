@@ -116,3 +116,14 @@ fn a_supply_that_only_the_testbench_joins_is_named() {
     let inner = ".subckt ring a\nX0 a inv\n.ends\n.subckt inv a\nX0 a VDD y nand\n.ends\n";
     assert!(globals::kept_apart(&ring, inner, "ring").is_empty());
 }
+
+/// An array of bit cells without labels on its supply rails looked like a wrong circuit.
+#[test]
+fn supply_pins_that_the_layout_lacks_are_named() {
+    let schematic = ".subckt Array wl vdd vss\nX1 wl vdd vss bit\n.ends\n";
+    let layout = ".subckt Array wl\nX1 wl a_1# VSUBS bit\n.ends\n";
+    assert_eq!(
+        globals::pins_without_label(schematic, "array", layout, "Array"),
+        ["vdd", "vss"]
+    );
+}

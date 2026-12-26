@@ -3,6 +3,9 @@
 On 2026-12-26 FerroLayout became LunarLayout, FerroSchem LunarSchem, FerroSignal LunarWave and FerroMicro LunarEDA; the repository is `lunareda/lunarlayout`.
 
 ## Active focus
+- **LVS names the pins a layout lacks (2026-12-27):** when devices and nets are as many on both sides and Netgen fails
+  only on the pins, a note names the schematic pins without a label. Tried on a GF180 bit cell array (`vdd`, `vss`).
+  LunarSchem gets it with a new tag.
 The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-plan.md),
 [ADR 0001](./adr/0001-layout-editor.md). All slices are done, and so are the ten features of its second part, tagged
 `v0.4.0`. The newest tag is `v0.4.7`; the next is `v0.5.0`.
