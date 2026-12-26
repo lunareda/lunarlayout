@@ -11,6 +11,16 @@ use super::super::{LayoutView, LayoutViewState};
 use super::{
     Drag, EditTool, close_outline, constrain, hidden_keys, on_grid, only_shape, point, reshape,
 };
+use crate::chrome::LayoutDragAction;
+
+/// Which pointer buttons the editing tools claimed this frame, so the view leaves them alone.
+#[derive(Debug, Clone, Copy, Default)]
+pub(in crate::view) struct EditClaim {
+    pub active: bool,
+    pub primary: bool,
+    pub middle: bool,
+    pub secondary: bool,
+}
 
 /// How near the pointer must be to an item, a handle or a point to snap to, in pixels.
 const REACH_PX: f64 = 5.0;
@@ -47,7 +57,7 @@ impl LayoutView<'_> {
         }
     }
 
-    /// Follow the main button. Returns whether it is taken, so that the view leaves it alone.
+    /// Follow pointer input for the editing tools. Returns which buttons were claimed.
     pub(in crate::view) fn follow_edit(
         &self,
         ui: &Ui,
@@ -55,16 +65,21 @@ impl LayoutView<'_> {
         rect: Rect,
         state: &mut LayoutViewState,
         pinching: bool,
-    ) -> bool {
+    ) -> EditClaim {
         let ready = !state.any_view_tool() && state.scale > 0.0;
         let Some(editor) = self.editor.filter(|_| ready) else {
             state.edit.pointer = None;
             state.edit.drag = None;
-            return false;
+            return EditClaim::default();
         };
         if pinching {
             state.edit.drag = None;
-            return true;
+            return EditClaim {
+                active: true,
+                primary: true,
+                middle: false,
+                secondary: false,
+            };
         }
         let main = PointerButton::Primary;
         let (latest, origin, touch, space, shift, alt) = ui.input(|i| {
@@ -79,8 +94,10 @@ impl LayoutView<'_> {
         });
         let near = |px: f64| if touch { TOUCH_PX } else { px } / state.scale;
         let (reach, grip) = (near(REACH_PX), near(HANDLE_PX));
-        let ended = response.drag_stopped_by(main);
-        let active = response.hovered() || response.dragged() || ended || response.clicked();
+        let any_stopped = response.drag_stopped_by(main)
+            || response.drag_stopped_by(PointerButton::Middle)
+            || response.drag_stopped_by(PointerButton::Secondary);
+        let active = response.hovered() || response.dragged() || any_stopped || response.clicked();
         let raw = latest.filter(|_| active).map(|p| state.to_layout(rect, p));
         state.edit.pointer = raw.map(|p| self.snapped(editor, state, p));
 
@@ -91,8 +108,30 @@ impl LayoutView<'_> {
             state.edit.drag = Some(if space {
                 Drag::Pan
             } else {
-                self.begin_drag(editor, state, from, (reach, grip), touch, shift)
+                self.begin_drag(editor, state, from, (reach, grip), touch, shift, alt)
             });
+        } else if state.edit.tool == EditTool::Select {
+            let aux_btn = if self.navigation.middle_drag == LayoutDragAction::Box
+                && response.drag_started_by(PointerButton::Middle)
+            {
+                Some(PointerButton::Middle)
+            } else if self.navigation.secondary_drag == LayoutDragAction::Box
+                && response.drag_started_by(PointerButton::Secondary)
+            {
+                Some(PointerButton::Secondary)
+            } else {
+                None
+            };
+            if let Some(button) = aux_btn
+                && let Some(from) = origin.or(latest).map(|p| state.to_layout(rect, p))
+            {
+                state.edit.notice = None;
+                state.edit.drag = Some(Drag::Select {
+                    from,
+                    to: from,
+                    button,
+                });
+            }
         }
         if let (Some(raw), Some(snapped)) = (raw, state.edit.pointer) {
             match &mut state.edit.drag {
@@ -103,12 +142,15 @@ impl LayoutView<'_> {
                 Some(Drag::Pan) | None => {}
             }
         }
+        let drag_btn = state.edit.drag.map_or(main, Drag::button);
+        let ended = response.drag_stopped_by(drag_btn);
+        let mut ended_drag = None;
         if ended {
             if let Some(drag) = state.edit.drag.take() {
                 self.end_drag(editor, state, drag, shift, alt);
-                return drag != Drag::Pan;
+                ended_drag = Some(drag);
             }
-        } else if !response.dragged_by(main) {
+        } else if !response.dragged_by(drag_btn) {
             state.edit.drag = None;
         }
         if response.hovered() || state.edit.drag.is_some() {
@@ -144,7 +186,26 @@ impl LayoutView<'_> {
                 self.click_draw(editor, state, (snapped, raw), grip, double);
             }
         }
-        state.edit.drag != Some(Drag::Pan)
+        match ended_drag.or(state.edit.drag) {
+            Some(Drag::Pan) => EditClaim {
+                active: true,
+                primary: false,
+                middle: false,
+                secondary: false,
+            },
+            Some(Drag::Select { button, .. }) => EditClaim {
+                active: true,
+                primary: button == PointerButton::Primary,
+                middle: button == PointerButton::Middle,
+                secondary: button == PointerButton::Secondary,
+            },
+            Some(_) | None => EditClaim {
+                active: true,
+                primary: true,
+                middle: false,
+                secondary: false,
+            },
+        }
     }
 
     /// Where a point put at `p` goes: to a corner or edge nearby, else to the grid.
@@ -198,6 +259,7 @@ impl LayoutView<'_> {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn begin_drag(
         &self,
         editor: &Editor,
@@ -206,6 +268,7 @@ impl LayoutView<'_> {
         (reach, grip): (f64, f64),
         touch: bool,
         shift: bool,
+        alt: bool,
     ) -> Drag {
         let snapped = self.snapped(editor, state, from);
         match state.edit.tool {
@@ -220,6 +283,13 @@ impl LayoutView<'_> {
             }
             EditTool::Select => {}
             _ => return Drag::Pan,
+        }
+        if shift {
+            return Drag::Select {
+                from,
+                to: from,
+                button: PointerButton::Primary,
+            };
         }
         if let Some((id, kind)) = only_shape(editor) {
             let nearest = reshape::handles(kind)
@@ -259,7 +329,15 @@ impl LayoutView<'_> {
                     .push("layout.select.set", json!({ "ids": [id.0], "mode": mode }));
                 moving
             }
-            None => Drag::Select { from, to: from },
+            None if alt => Drag::Pan,
+            None => match self.navigation.primary_empty_drag {
+                LayoutDragAction::Pan => Drag::Pan,
+                LayoutDragAction::Box => Drag::Select {
+                    from,
+                    to: from,
+                    button: PointerButton::Primary,
+                },
+            },
         }
     }
 
@@ -274,7 +352,7 @@ impl LayoutView<'_> {
         let dbu = self.layout.dbu_um;
         match drag {
             Drag::Pan => {}
-            Drag::Select { from, to } => {
+            Drag::Select { from, to, .. } => {
                 let params = json!({
                     "box": [from.0 * dbu, from.1 * dbu, to.0 * dbu, to.1 * dbu],
                     // Dragged to the left, the box also takes what it only touches.

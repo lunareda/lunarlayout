@@ -6,14 +6,14 @@ mod screen;
 
 use std::sync::Arc;
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput};
+use egui::{Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, RawInput, Vec2};
 use ferrolayout::circuit::{Picked, Probe};
 use ferrolayout::{
     DisplayItem, DisplayOptions, Layout, Step, WriteOptions, build_surroundings, write_gds,
 };
 use ferrolayout_egui::{
-    Click, EditTool, HierarchyPanelState, LayoutViewState, Mark, NoopControlSink, Object,
-    cell_tree, layer_list, place_devices, update_devices,
+    Click, EditTool, HierarchyPanelState, LayoutDragAction, LayoutNavigation, LayoutViewState,
+    Mark, NoopControlSink, Object, cell_tree, layer_list, place_devices, update_devices,
 };
 use ferrolayout_engine::Editor;
 use serde_json::json;
@@ -666,6 +666,239 @@ fn shortcuts_keep_working_after_pointer_leaves_canvas() -> Result {
     assert!(
         s.shapes().is_empty(),
         "Undo must work even after the pointer leaves the canvas"
+    );
+    Ok(())
+}
+
+#[test]
+fn canvas_navigation_settings_control_pan_select_and_scroll() -> Result {
+    let mut s = Screen::new()?;
+    // Place one shape inside [1..3, 1..2] um and clear selection.
+    s.editor.execute(
+        "layout.shape.add",
+        &json!({ "layer": "68/20", "rect": [1.0, 1.0, 3.0, 2.0] }),
+    )?;
+    s.editor
+        .execute("layout.select.set", &json!({ "ids": [] }))?;
+    s.frame(vec![])?;
+
+    // 1. Pan-First (Trackpad) with scroll_zooms = false.
+    s.navigation = LayoutNavigation {
+        primary_empty_drag: LayoutDragAction::Pan,
+        middle_drag: LayoutDragAction::Box,
+        secondary_drag: LayoutDragAction::Box,
+        scroll_zooms: false,
+    };
+    let origin_before = s.at(0.0, 0.0)?;
+    // Primary drag starting on empty canvas pans instead of box-selecting.
+    s.drag_with(
+        (0.0, 0.0),
+        (4.0, 3.0),
+        PointerButton::Primary,
+        Modifiers::NONE,
+    )?;
+    let origin_after = s.at(0.0, 0.0)?;
+    assert!(
+        (origin_after - origin_before).length() > 10.0,
+        "primary empty drag should pan in Pan-First mode"
+    );
+    assert!(
+        s.editor.selection().is_empty(),
+        "primary empty drag must not box-select in Pan-First mode"
+    );
+
+    // Secondary drag and Middle drag box-select in Pan-First Trackpad mode.
+    s.drag_with(
+        (0.5, 0.5),
+        (3.5, 2.5),
+        PointerButton::Secondary,
+        Modifiers::NONE,
+    )?;
+    assert_eq!(
+        s.editor.selection().len(),
+        1,
+        "secondary drag should box-select when secondary_drag = Box"
+    );
+    s.editor
+        .execute("layout.select.set", &json!({ "ids": [] }))?;
+    s.drag_with(
+        (0.5, 0.5),
+        (3.5, 2.5),
+        PointerButton::Middle,
+        Modifiers::NONE,
+    )?;
+    assert_eq!(
+        s.editor.selection().len(),
+        1,
+        "middle drag should box-select when middle_drag = Box"
+    );
+    s.editor
+        .execute("layout.select.set", &json!({ "ids": [] }))?;
+
+    // Shift + Primary drag box-selects even in Pan-First mode.
+    s.drag_with(
+        (0.5, 0.5),
+        (3.5, 2.5),
+        PointerButton::Primary,
+        Modifiers::SHIFT,
+    )?;
+    assert_eq!(
+        s.editor.selection().len(),
+        1,
+        "Shift+primary drag should box-select in Pan-First mode"
+    );
+
+    // scroll_zooms = false: plain 2D scroll pans in both X and Y without zooming.
+    let p0_before = s.at(0.0, 0.0)?;
+    let span_before = (s.at(1.0, 0.0)? - p0_before).x;
+    let center = Pos2::new(330.0, 330.0);
+    s.frame(vec![Event::PointerMoved(center)])?;
+    s.frame(vec![Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: Vec2::new(40.0, 60.0),
+        modifiers: Modifiers::NONE,
+    }])?;
+    // Let egui's smooth_scroll_delta settle before probing two points across frames.
+    s.time += 1.0;
+    s.frame(vec![])?;
+    let p0_after = s.at(0.0, 0.0)?;
+    let span_after = (s.at(1.0, 0.0)? - p0_after).x;
+    assert!(
+        (span_after - span_before).abs() < 0.5,
+        "plain scroll must not zoom when scroll_zooms = false ({span_before} -> {span_after})"
+    );
+    assert!(
+        (p0_after.x - p0_before.x).abs() > 10.0 && (p0_after.y - p0_before.y).abs() > 10.0,
+        "plain scroll should pan in 2D when scroll_zooms = false ({p0_before:?} -> {p0_after:?})"
+    );
+
+    // Cmd/Ctrl + scroll zooms when scroll_zooms = false.
+    s.frame(vec![Event::PointerMoved(center)])?;
+    s.frame(vec![Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: Vec2::new(0.0, 120.0),
+        modifiers: Modifiers::COMMAND,
+    }])?;
+    s.time += 1.0;
+    s.frame(vec![])?;
+    let span_zoomed = (s.at(1.0, 0.0)? - s.at(0.0, 0.0)?).x;
+    assert!(
+        span_zoomed > span_after * 1.1,
+        "Cmd/Ctrl+scroll should zoom when scroll_zooms = false ({span_after} -> {span_zoomed})"
+    );
+
+    // 2. Classic CAD with scroll_zooms = true:
+    //    - Secondary drag pans in both editing and viewing.
+    //    - Primary drag box-zooms in viewing mode (Edit off), while Alt+drag pans.
+    s.navigation = LayoutNavigation {
+        primary_empty_drag: LayoutDragAction::Box,
+        middle_drag: LayoutDragAction::Pan,
+        secondary_drag: LayoutDragAction::Pan,
+        scroll_zooms: true,
+    };
+    for tools in [true, false] {
+        s.tools = tools;
+        let before = s.at(0.0, 0.0)?;
+        let span_b = (s.at(1.0, 0.0)? - before).x;
+        s.drag_with(
+            (0.0, 0.0),
+            (2.0, 1.5),
+            PointerButton::Secondary,
+            Modifiers::NONE,
+        )?;
+        let after = s.at(0.0, 0.0)?;
+        let span_a = (s.at(1.0, 0.0)? - after).x;
+        assert!(
+            (after - before).length() > 10.0,
+            "secondary drag should pan in Classic CAD (tools={tools})"
+        );
+        assert!(
+            (span_a - span_b).abs() < 0.5,
+            "secondary drag must not box-zoom in Classic CAD (tools={tools})"
+        );
+    }
+
+    // In viewing mode (Edit off) under Classic CAD, plain left-drag box-zooms.
+    s.tools = false;
+    s.view.fit();
+    s.frame(vec![])?;
+    let span_before_box = (s.at(1.0, 0.0)? - s.at(0.0, 0.0)?).x;
+    s.drag_with(
+        (1.2, 1.1),
+        (2.0, 1.7),
+        PointerButton::Primary,
+        Modifiers::NONE,
+    )?;
+    let span_after_box = (s.at(1.0, 0.0)? - s.at(0.0, 0.0)?).x;
+    assert!(
+        span_after_box > span_before_box * 1.2,
+        "primary drag should box-zoom in Classic CAD view mode ({span_before_box} -> {span_after_box})"
+    );
+
+    // Alt + left-drag in Classic CAD view mode pans without zooming.
+    s.view.fit();
+    s.frame(vec![])?;
+    let before_alt = s.at(1.5, 1.5)?;
+    let span_before_alt = (s.at(2.5, 1.5)? - before_alt).x;
+    s.drag_with(
+        (1.2, 1.2),
+        (2.0, 1.7),
+        PointerButton::Primary,
+        Modifiers::ALT,
+    )?;
+    let after_alt = s.at(1.5, 1.5)?;
+    let span_after_alt = (s.at(2.5, 1.5)? - after_alt).x;
+    assert!(
+        (after_alt - before_alt).length() > 10.0,
+        "Alt+primary drag should pan in Classic CAD view mode"
+    );
+    assert!(
+        (span_after_alt - span_before_alt).abs() < 0.5,
+        "Alt+primary drag must not zoom ({span_before_alt} -> {span_after_alt})"
+    );
+
+    // In viewing mode under Pan-First (Trackpad), plain left-drag pans without zooming.
+    s.navigation = LayoutNavigation {
+        primary_empty_drag: LayoutDragAction::Pan,
+        middle_drag: LayoutDragAction::Box,
+        secondary_drag: LayoutDragAction::Box,
+        scroll_zooms: true,
+    };
+    s.view.fit();
+    s.frame(vec![])?;
+    let before_pf = s.at(1.5, 1.5)?;
+    let span_before_pf = (s.at(2.5, 1.5)? - before_pf).x;
+    s.drag_with(
+        (1.2, 1.2),
+        (2.0, 1.7),
+        PointerButton::Primary,
+        Modifiers::NONE,
+    )?;
+    let after_pf = s.at(1.5, 1.5)?;
+    let span_after_pf = (s.at(2.5, 1.5)? - after_pf).x;
+    assert!(
+        (after_pf - before_pf).length() > 10.0,
+        "primary drag should pan in Pan-First view mode"
+    );
+    assert!(
+        (span_after_pf - span_before_pf).abs() < 0.5,
+        "primary drag must not box-zoom in Pan-First view mode ({span_before_pf} -> {span_after_pf})"
+    );
+
+    // scroll_zooms = true: plain vertical scroll zooms.
+    let span_b = (s.at(1.0, 0.0)? - s.at(0.0, 0.0)?).x;
+    s.frame(vec![Event::PointerMoved(center)])?;
+    s.frame(vec![Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: Vec2::new(0.0, 120.0),
+        modifiers: Modifiers::NONE,
+    }])?;
+    s.time += 1.0;
+    s.frame(vec![])?;
+    let span_a = (s.at(1.0, 0.0)? - s.at(0.0, 0.0)?).x;
+    assert!(
+        span_a > span_b * 1.1,
+        "plain vertical scroll should zoom when scroll_zooms = true ({span_b} -> {span_a})"
     );
     Ok(())
 }

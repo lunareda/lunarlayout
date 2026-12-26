@@ -160,13 +160,14 @@ impl Placing {
     }
 }
 
-/// What a drag with the main button does. Places are in database units.
+/// What a drag on the canvas does while editing. Places are in database units.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Drag {
     Pan,
     Select {
         from: (f64, f64),
         to: (f64, f64),
+        button: egui::PointerButton,
     },
     Move {
         from: (f64, f64),
@@ -182,6 +183,17 @@ enum Drag {
         from: (f64, f64),
         to: (f64, f64),
     },
+}
+
+impl Drag {
+    const fn button(self) -> egui::PointerButton {
+        match self {
+            Self::Select { button, .. } => button,
+            Self::Pan | Self::Move { .. } | Self::Reshape { .. } | Self::Draw { .. } => {
+                egui::PointerButton::Primary
+            }
+        }
+    }
 }
 
 /// The tools of the canvas and what they are in the middle of.
@@ -309,10 +321,6 @@ impl EditState {
         self.last_click = None;
         self.notice = None;
         self.pasting = None;
-    }
-
-    pub(in crate::view) fn is_panning(&self) -> bool {
-        self.drag == Some(Drag::Pan)
     }
 
     fn is_busy(&self) -> bool {

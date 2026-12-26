@@ -66,3 +66,37 @@ impl Default for LayoutViewStyle {
         }
     }
 }
+
+/// What a drag on empty canvas or with an auxiliary mouse button does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayoutDragAction {
+    /// Pan the view.
+    Pan,
+    /// Box-select while editing, or box-zoom while viewing.
+    Box,
+}
+
+/// Pointer and scroll navigation settings passed by the host (or defaulted for standalone use).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LayoutNavigation {
+    /// Primary-button drag on empty canvas in Select mode while editing.
+    pub primary_empty_drag: LayoutDragAction,
+    /// Middle-button drag.
+    pub middle_drag: LayoutDragAction,
+    /// Secondary (right) button drag.
+    pub secondary_drag: LayoutDragAction,
+    /// When `true`, vertical scroll zooms about the pointer and horizontal scroll pans X.
+    /// When `false`, 2D scroll pans and Cmd/Ctrl + scroll zooms about the pointer.
+    pub scroll_zooms: bool,
+}
+
+impl Default for LayoutNavigation {
+    fn default() -> Self {
+        Self {
+            primary_empty_drag: LayoutDragAction::Box,
+            middle_drag: LayoutDragAction::Pan,
+            secondary_drag: LayoutDragAction::Box,
+            scroll_zooms: true,
+        }
+    }
+}

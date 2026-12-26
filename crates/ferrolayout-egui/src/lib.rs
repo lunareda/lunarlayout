@@ -53,7 +53,9 @@ pub mod stipple;
 pub mod tess;
 pub mod view;
 
-pub use chrome::{ControlSink, LayoutEvent, LayoutViewStyle, NoopControlSink};
+pub use chrome::{
+    ControlSink, LayoutDragAction, LayoutEvent, LayoutNavigation, LayoutViewStyle, NoopControlSink,
+};
 pub use controls::{Tool, view_tools};
 pub use hierarchy::{HierarchyPanelState, cell_tree};
 pub use layers::{LayerPanelState, layer_list, layer_list_with_counts};

@@ -7,7 +7,8 @@ use egui::{
 };
 use ferrolayout::{BBox, hit_test_display, layer_looks, snap_display};
 
-use super::{LayoutView, LayoutViewState, MIN_BOX_ZOOM_PX, PAN_STEP};
+use super::{EditTool, LayoutView, LayoutViewState, MIN_BOX_ZOOM_PX, PAN_STEP};
+use crate::chrome::LayoutDragAction;
 use crate::controls::Tool;
 
 /// Whether the key was pressed without Cmd, Ctrl or Alt: those shortcuts belong to the host
@@ -35,11 +36,13 @@ impl LayoutView<'_> {
             state.canvas_focused = true;
         }
         let wants_kb = ui.ctx().wants_keyboard_input();
-        let (shift, any_btn_down, space_down) = ui.input(|i| {
+        let (shift, alt, any_btn_down, space_down, touch) = ui.input(|i| {
             (
                 i.modifiers.shift,
-                i.pointer.primary_down() || i.pointer.secondary_down(),
+                i.modifiers.alt,
+                i.pointer.primary_down() || i.pointer.secondary_down() || i.pointer.middle_down(),
                 i.key_down(Key::Space),
+                i.any_touches(),
             )
         });
         let space_held = !wants_kb && space_down;
@@ -49,12 +52,38 @@ impl LayoutView<'_> {
         // During a pinch egui still reports the first finger as a primary drag; the pinch below
         // pans the view itself, so that drag must not pan it again.
         let pinching = ui.input(|i| i.multi_touch().is_some());
-        // While editing, the main button belongs to the editing tool, unless it pans.
-        let editing = self.follow_edit(ui, response, rect, state, pinching);
-        let edit_pan = state.edit.is_panning();
-        let box_zoom_drag = !state.box_zoom_cancelled
-            && (response.dragged_by(PointerButton::Secondary)
-                || (shift && !editing && !edit_pan && response.dragged_by(PointerButton::Primary)));
+        // While editing, the editing tools claim whichever button they handle, unless it pans.
+        let claim = self.follow_edit(ui, response, rect, state, pinching);
+        let editing = claim.active;
+        let select_tool = editing && state.edit.tool == EditTool::Select;
+        // In viewing mode (Edit off), primary drag follows `primary_empty_drag` (Classic CAD
+        // box-zooms, Pan-First pans), with Shift forcing box-zoom and Space/Alt/touch panning.
+        let primary_box_zoom = !space_held
+            && !alt
+            && !touch
+            && (shift || self.navigation.primary_empty_drag == LayoutDragAction::Box);
+        let box_zoom_drag = !editing
+            && !state.box_zoom_cancelled
+            && ((primary_box_zoom && response.dragged_by(PointerButton::Primary))
+                || (self.navigation.secondary_drag == LayoutDragAction::Box
+                    && response.dragged_by(PointerButton::Secondary))
+                || (self.navigation.middle_drag == LayoutDragAction::Box
+                    && response.dragged_by(PointerButton::Middle)));
+        let pan_primary = if editing {
+            response.dragged_by(PointerButton::Primary) && !claim.primary
+        } else {
+            response.dragged_by(PointerButton::Primary) && !primary_box_zoom
+        };
+        let pan_drag = !pinching
+            && (pan_primary
+                || (response.dragged_by(PointerButton::Middle)
+                    && !claim.middle
+                    && (self.navigation.middle_drag == LayoutDragAction::Pan
+                        || (editing && !select_tool)))
+                || (response.dragged_by(PointerButton::Secondary)
+                    && !claim.secondary
+                    && (self.navigation.secondary_drag == LayoutDragAction::Pan
+                        || (editing && !select_tool))));
 
         if box_zoom_drag {
             if state.box_zoom_start.is_none() {
@@ -63,7 +92,7 @@ impl LayoutView<'_> {
             }
             ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
         } else if let Some(start) = state.box_zoom_start.take()
-            && let Some(end) = ui.input(|i| i.pointer.interact_pos())
+            && let Some(end) = ui.input(|i| i.pointer.interact_pos().or(i.pointer.latest_pos()))
         {
             let drag = Rect::from_two_pos(start, end);
             if drag.width().max(drag.height()) >= MIN_BOX_ZOOM_PX && state.scale > 0.0 {
@@ -80,10 +109,7 @@ impl LayoutView<'_> {
                     1.0,
                 );
             }
-        } else if !pinching
-            && ((response.dragged_by(PointerButton::Primary) && !editing)
-                || response.dragged_by(PointerButton::Middle))
-        {
+        } else if pan_drag {
             let d = response.drag_delta();
             state.center.0 -= f64::from(d.x) / state.scale;
             state.center.1 += f64::from(d.y) / state.scale;
@@ -173,28 +199,40 @@ impl LayoutView<'_> {
             state.center.1 += before.1 - after.1;
             state.center.0 -= f64::from(touch.translation_delta.x) / state.scale;
             state.center.1 += f64::from(touch.translation_delta.y) / state.scale;
-        } else if response.hovered() {
-            let (scroll_delta, zoom) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta()));
-            let pinching_zoom = (zoom - 1.0).abs() > 1e-3;
-            if !pinching_zoom
-                && scroll_delta.x.abs() > 0.5
-                && scroll_delta.x.abs() >= scroll_delta.y.abs()
-                && state.scale > 0.0
-            {
-                state.center.0 -= f64::from(scroll_delta.x) / state.scale;
-            } else {
-                // About 1.2 times a wheel notch, clamped to prevent fast-flick zoom spikes.
-                let scroll = scroll_delta.y.clamp(-240.0, 240.0);
-                let factor = f64::from(zoom) * (f64::from(scroll) / 500.0).exp();
-                if (factor - 1.0).abs() > 1e-6
-                    && let Some(p) = response.hover_pos()
-                {
+        } else if response.hovered() && state.scale > 0.0 {
+            let (scroll_delta, zoom, cmd_held) =
+                ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.modifiers.command));
+            let zoom_at = |state: &mut LayoutViewState, factor: f64, p| {
+                if (factor - 1.0).abs() > 1e-6 {
                     let before = state.to_layout(rect, p);
                     state.scale = (state.scale * factor).clamp(1e-9, 1e4);
                     let after = state.to_layout(rect, p);
                     state.center.0 += before.0 - after.0;
                     state.center.1 += before.1 - after.1;
                 }
+            };
+            let pinching_zoom = (zoom - 1.0).abs() > 1e-3;
+            if pinching_zoom {
+                if let Some(p) = response.hover_pos() {
+                    zoom_at(state, f64::from(zoom).clamp(0.5, 2.0), p);
+                }
+            } else if self.navigation.scroll_zooms || cmd_held {
+                if !cmd_held
+                    && scroll_delta.x.abs() > 0.5
+                    && scroll_delta.x.abs() >= scroll_delta.y.abs()
+                {
+                    state.center.0 -= f64::from(scroll_delta.x) / state.scale;
+                } else if scroll_delta.y.abs() > 0.01
+                    && let Some(p) = response.hover_pos()
+                {
+                    // About 1.2 times a wheel notch, clamped to prevent fast-flick zoom spikes.
+                    let scroll = scroll_delta.y.clamp(-240.0, 240.0);
+                    let factor = (f64::from(scroll) / 500.0).exp().clamp(0.5, 2.0);
+                    zoom_at(state, factor, p);
+                }
+            } else if scroll_delta.x.abs() > 0.01 || scroll_delta.y.abs() > 0.01 {
+                state.center.0 -= f64::from(scroll_delta.x) / state.scale;
+                state.center.1 += f64::from(scroll_delta.y) / state.scale;
             }
         }
 

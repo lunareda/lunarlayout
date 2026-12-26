@@ -116,7 +116,7 @@ impl LayoutView<'_> {
                 }
             }
         }
-        if let Some(Drag::Select { from, to }) = state.edit.drag {
+        if let Some(Drag::Select { from, to, .. }) = state.edit.drag {
             let (a, b) = (state.to_screen(rect, from), state.to_screen(rect, to));
             paint_box_zoom(painter, a, b, &self.style);
         }

@@ -5,7 +5,16 @@ On 2026-12-25 FerroEDA became FerroMicro and FerroWave became FerroSignal; the r
 ## Active focus
 The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-plan.md),
 [ADR 0001](./adr/0001-layout-editor.md). All slices are done, and so are the ten features of its second part, tagged
-`v0.4.0`. The newest tag is `v0.4.6`.
+`v0.4.0`. The newest tag is `v0.4.7`.
+
+## Version 0.4.7: host-configurable canvas navigation (2026-12-26)
+- Added `LayoutNavigation`, `LayoutDragAction`, and `LayoutView::navigation(...)` so hosts such as
+  FerroSchem can apply Canvas Navigation presets (Classic CAD, Pan-First Trackpad, Pan-First Mouse)
+  and `scroll_zooms` across both viewing and editing modes.
+- *Checked:* `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
+  `cargo test --workspace` (including `canvas_navigation_settings_control_pan_select_and_scroll`),
+  `cargo xtask` checks (`layers`, `brand-check`, `ui-components`, `headers`), `wasm32-unknown-unknown`
+  check, and manual verification in FerroSchem desktop on macOS.
 
 ## Version 0.4.6: checks on PDK cells (2026-12-26)
 - A `.mag` child cell that draws nothing and only names a GDSII file is warned about, and Magic DRC,

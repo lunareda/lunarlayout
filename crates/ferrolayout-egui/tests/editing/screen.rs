@@ -6,8 +6,8 @@ use std::sync::Arc;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2};
 use ferrolayout::{Layout, ShapeKind};
 use ferrolayout_egui::{
-    CellAsk, Click, ControlSink, LayoutView, LayoutViewState, NoopControlSink, edit_tools,
-    item_panel,
+    CellAsk, Click, ControlSink, LayoutNavigation, LayoutView, LayoutViewState, NoopControlSink,
+    edit_tools, item_panel,
 };
 use ferrolayout_engine::Editor;
 use ferrolayout_verify::CellLibraries;
@@ -22,6 +22,7 @@ pub struct Screen {
     pub time: f64,
     /// The tools to change it are out.
     pub tools: bool,
+    pub navigation: LayoutNavigation,
     pub hover_um: Option<(f64, f64)>,
     pub clicked: Option<Click>,
     /// Where cells of other files come from, as a host has it.
@@ -42,6 +43,7 @@ impl Screen {
             view: LayoutViewState::new(),
             time: 0.0,
             tools: true,
+            navigation: LayoutNavigation::default(),
             hover_um: None,
             clicked: None,
             files: Arc::default(),
@@ -58,16 +60,20 @@ impl Screen {
     }
 
     pub fn frame(&mut self, events: Vec<Event>) -> Result {
-        self.time += 0.05;
         let modifiers = events
             .iter()
             .find_map(|e| match e {
-                Event::PointerButton { modifiers, .. } | Event::Key { modifiers, .. } => {
-                    Some(*modifiers)
-                }
+                Event::PointerButton { modifiers, .. }
+                | Event::Key { modifiers, .. }
+                | Event::MouseWheel { modifiers, .. } => Some(*modifiers),
                 _ => None,
             })
             .unwrap_or_default();
+        self.frame_with_modifiers(events, modifiers)
+    }
+
+    pub fn frame_with_modifiers(&mut self, events: Vec<Event>, modifiers: Modifiers) -> Result {
+        self.time += 0.05;
         let input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(660.0))),
             time: Some(self.time),
@@ -84,7 +90,7 @@ impl Screen {
                 } else {
                     LayoutView::viewing(&self.editor)
                 };
-                let shown = view.show(ui, &mut self.view);
+                let shown = view.navigation(self.navigation).show(ui, &mut self.view);
                 self.hover_um = shown.hover_um;
                 self.clicked = shown.click.or(self.clicked.take());
                 commands.extend(shown.commands);
@@ -111,16 +117,26 @@ impl Screen {
         Ok(Pos2::new(to(x, a.0, b.0), to(y, a.1, b.1)))
     }
 
-    pub fn button(&mut self, pos: Pos2, pressed: bool, modifiers: Modifiers) -> Result {
+    pub fn button_with(
+        &mut self,
+        pos: Pos2,
+        button: PointerButton,
+        pressed: bool,
+        modifiers: Modifiers,
+    ) -> Result {
         self.frame(vec![
             Event::PointerMoved(pos),
             Event::PointerButton {
                 pos,
-                button: PointerButton::Primary,
+                button,
                 pressed,
                 modifiers,
             },
         ])
+    }
+
+    pub fn button(&mut self, pos: Pos2, pressed: bool, modifiers: Modifiers) -> Result {
+        self.button_with(pos, PointerButton::Primary, pressed, modifiers)
     }
 
     pub fn click(&mut self, x: f64, y: f64) -> Result {
@@ -131,14 +147,24 @@ impl Screen {
         self.button(p, false, Modifiers::NONE)
     }
 
-    pub fn drag(&mut self, from: (f64, f64), to: (f64, f64), modifiers: Modifiers) -> Result {
+    pub fn drag_with(
+        &mut self,
+        from: (f64, f64),
+        to: (f64, f64),
+        button: PointerButton,
+        modifiers: Modifiers,
+    ) -> Result {
         self.time += 1.0;
         let (a, b) = (self.at(from.0, from.1)?, self.at(to.0, to.1)?);
-        self.frame(vec![Event::PointerMoved(a)])?;
-        self.button(a, true, modifiers)?;
-        self.frame(vec![Event::PointerMoved(a.lerp(b, 0.5))])?;
-        self.frame(vec![Event::PointerMoved(b)])?;
-        self.button(b, false, modifiers)
+        self.frame_with_modifiers(vec![Event::PointerMoved(a)], modifiers)?;
+        self.button_with(a, button, true, modifiers)?;
+        self.frame_with_modifiers(vec![Event::PointerMoved(a.lerp(b, 0.5))], modifiers)?;
+        self.frame_with_modifiers(vec![Event::PointerMoved(b)], modifiers)?;
+        self.button_with(b, button, false, modifiers)
+    }
+
+    pub fn drag(&mut self, from: (f64, f64), to: (f64, f64), modifiers: Modifiers) -> Result {
+        self.drag_with(from, to, PointerButton::Primary, modifiers)
     }
 
     pub fn key(&mut self, key: Key, modifiers: Modifiers) -> Result {

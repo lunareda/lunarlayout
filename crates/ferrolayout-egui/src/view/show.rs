@@ -14,6 +14,7 @@ impl<'a> LayoutView<'a> {
             styles: &[],
             markers: &[],
             style: LayoutViewStyle::default(),
+            navigation: LayoutNavigation::default(),
             source: None,
             editor: None,
         }
@@ -51,6 +52,12 @@ impl<'a> LayoutView<'a> {
 
     pub fn style(mut self, style: LayoutViewStyle) -> Self {
         self.style = style;
+        self
+    }
+
+    /// Pointer and scroll navigation settings from the host.
+    pub fn navigation(mut self, navigation: LayoutNavigation) -> Self {
+        self.navigation = navigation;
         self
     }
 

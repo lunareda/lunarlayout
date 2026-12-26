@@ -34,7 +34,7 @@ use ferrolayout::{
 };
 use ferrolayout_engine::Editor;
 
-use crate::chrome::{ControlSink, LayoutViewStyle, NoopControlSink};
+use crate::chrome::{ControlSink, LayoutNavigation, LayoutViewStyle, NoopControlSink};
 use crate::hierarchy::HierarchyPanelState;
 use crate::layers::LayerPanelState;
 use crate::look::{DisplayMode, default_mode, focus_weight, hidden_for, layer_paints};
@@ -517,6 +517,7 @@ pub struct LayoutView<'a> {
     styles: &'a [LayerStyle],
     markers: &'a [MarkerShape],
     style: LayoutViewStyle,
+    navigation: LayoutNavigation,
     /// Where the layout is from, when that is an editor: it says when the layout has changed.
     source: Option<&'a Editor>,
     editor: Option<&'a Editor>,
