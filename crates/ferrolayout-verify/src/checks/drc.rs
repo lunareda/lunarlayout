@@ -265,7 +265,12 @@ pub fn run_magic_drc(
          }}\n}}\n"
     );
     let out = magic::run(host, source, pdk, &steps, &[], options.timeout_ms)?;
-    Ok(magic_report(cell, &out))
+    let mut report = magic_report(cell, &out);
+    if let Some(why) = magic::missing_shapes(host, source, pdk) {
+        report.problems.push(why);
+        report.status = DrcStatus::Incomplete;
+    }
+    Ok(report)
 }
 
 fn magic_report(cell: &str, out: &ToolOutput) -> DrcReport {

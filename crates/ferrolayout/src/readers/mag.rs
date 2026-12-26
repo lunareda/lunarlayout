@@ -24,6 +24,20 @@ pub struct MagCell {
     pub scale: (i32, i32),
     shapes: Vec<(String, ShapeKind)>,
     pub uses: Vec<MagUse>,
+    /// The GDSII file named for this cell, whose shapes Magic copies into the GDSII it writes.
+    gds_file: Option<String>,
+}
+
+impl MagCell {
+    /// The GDSII file that alone holds this cell's shapes, when the `.mag` file draws none.
+    fn only_in_gds(&self) -> Option<&str> {
+        let drawn = !self.uses.is_empty()
+            || self
+                .shapes
+                .iter()
+                .any(|(_, s)| !matches!(s, ShapeKind::Text { .. }));
+        self.gds_file.as_deref().filter(|_| !drawn)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -168,7 +182,10 @@ fn read_line(cell: &mut MagCell, section: &str, line: &str) -> Result<(), String
             let rows = i32::try_from(count(ylo, yhi)).map_err(|_| "array is too large")?;
             u.array = Some([cols, xsep, rows, ysep]);
         }
-        // Timestamps, boxes, ports and properties do not change the drawing. Unknown words are
+        "string" if rest.first() == Some(&"GDS_FILE") => {
+            cell.gds_file = rest.get(1).map(|s| (*s).to_owned());
+        }
+        // Timestamps, boxes, ports and other properties do not change the drawing. Unknown words are
         // skipped too: Magic has added several over the years.
         _ => {}
     }
@@ -255,7 +272,13 @@ pub fn load_mag(
                 queue.push_back((u.cell.clone(), u.path.clone()));
             }
         }
+        if let Some(file) = cell.only_in_gds() {
+            layout.gds_only.push((name.clone(), file.to_owned()));
+        }
         parsed.push((name, cell));
+    }
+    if let Some(text) = layout.gds_only_problem() {
+        layout.warn(text);
     }
 
     // Files can use different scales. Give the layout the finest unit that fits them all.

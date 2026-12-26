@@ -364,3 +364,23 @@ fn a_big_flat_cell_seen_from_afar_shows_its_largest_shapes() -> Result<(), Layou
     assert!(list.items.iter().any(edited));
     Ok(())
 }
+
+#[test]
+fn a_cell_drawn_only_in_gds_is_named_and_one_with_shapes_is_not() -> Result<(), LayoutError> {
+    let top = "magic\ntech gf180mcuD\nuse via via_0\ntransform 1 0 0 0 1 0\nuse std std_0\n\
+        transform 1 0 0 0 1 0\n<< end >>\n";
+    let gds = "<< properties >>\nstring GDS_FILE $PDKPATH/cells.gds\n<< end >>\n";
+    let layout = load_mag("top", 0.05, &mut |cell, _| {
+        Some(match cell {
+            "top" => top.to_owned(),
+            "via" => format!("magic\ntech gf180mcuD\n{gds}"),
+            _ => format!("magic\ntech gf180mcuD\n<< metal1 >>\nrect 0 0 1 1\n{gds}"),
+        })
+    })?;
+    assert_eq!(
+        layout.gds_only,
+        [("via".to_owned(), "$PDKPATH/cells.gds".to_owned())]
+    );
+    assert!(layout.warnings.iter().any(|w| w.contains("cells.gds")));
+    Ok(())
+}

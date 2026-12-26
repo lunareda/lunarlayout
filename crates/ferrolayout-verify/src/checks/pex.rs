@@ -82,7 +82,11 @@ pub fn run_pex(
         &["layout.spice"],
         options.timeout_ms,
     )?;
-    Ok(report(extracted(&out, cell), cell, options.resistance))
+    let mut found = extracted(&out, cell);
+    found
+        .problems
+        .extend(magic::missing_shapes(host, source, pdk));
+    Ok(report(found, cell, options.resistance))
 }
 
 fn report(found: Extracted, cell: &str, resistance: bool) -> PexReport {

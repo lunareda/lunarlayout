@@ -434,6 +434,10 @@ pub struct Layout {
     /// not what is inside. A check would find nothing wrong with them.
     #[serde(skip)]
     pub outlines_only: bool,
+    /// Cells of a `.mag` layout whose shapes are only in a GDSII file, with that file. Magic shows and
+    /// checks them as empty.
+    #[serde(skip)]
+    pub gds_only: Vec<(String, String)>,
     #[serde(skip)]
     pub(crate) layer_index: HashMap<Layer, LayerId>,
     #[serde(skip)]
@@ -446,6 +450,19 @@ pub struct Layout {
 const MAX_WARNINGS: usize = 200;
 
 impl Layout {
+    /// Why this layout is not all there, when some of its cells' shapes are only in a GDSII file.
+    #[must_use]
+    pub fn gds_only_problem(&self) -> Option<String> {
+        let (cell, file) = self.gds_only.first()?;
+        let which = match self.gds_only.len() {
+            1 => format!("cell `{cell}` has its"),
+            n => format!("{n} cells, such as `{cell}`, have their"),
+        };
+        Some(format!(
+            "{which} shapes only in a GDSII file, which Magic does not read: use `{file}` instead"
+        ))
+    }
+
     /// The id of `layer`, adding it on first use. Its numbers say which layer it is, whatever it is called, and
     /// only a layer without numbers is known by its name.
     pub fn intern_layer(&mut self, layer: Layer) -> LayerId {

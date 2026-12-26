@@ -75,6 +75,21 @@ pub(crate) fn load_steps(
     ))
 }
 
+/// Why Magic cannot see all of a `.mag` layout. A file it cannot read is left for Magic to report.
+pub(crate) fn missing_shapes(
+    host: &dyn ToolHost,
+    source: &LayoutSource,
+    pdk: &Pdk,
+) -> Option<String> {
+    if source.format != LayoutFormat::Mag {
+        return None;
+    }
+    crate::files::load_layout(host, source, Some(pdk))
+        .ok()?
+        .gds_only_problem()
+        .map(|why| why.replace("$PDKPATH", &format!("{}/{}", pdk.root, pdk.name)))
+}
+
 /// Run `steps` in Magic. The channel `$fs_out` writes to [`RESULT`].
 pub(crate) fn run(
     host: &dyn ToolHost,

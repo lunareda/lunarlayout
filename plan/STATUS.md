@@ -5,7 +5,15 @@ On 2026-12-25 FerroEDA became FerroMicro and FerroWave became FerroSignal; the r
 ## Active focus
 The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-plan.md),
 [ADR 0001](./adr/0001-layout-editor.md). All slices are done, and so are the ten features of its second part, tagged
-`v0.4.0`. The newest tag is `v0.4.5`.
+`v0.4.0`. The newest tag is `v0.4.6`.
+
+## Version 0.4.6: checks on PDK cells (2026-12-26)
+- A `.mag` child cell that draws nothing and only names a GDSII file is warned about, and Magic DRC,
+  extraction and LVS are then incomplete: Magic sees it as empty. A GF180 SRAM cell gave 30 devices
+  instead of 275.
+- A cell whose name starts with a digit is found again: Magic writes its subcircuit with an `x` in front.
+- LVS of a cell without devices says so instead of "Netgen's result is not understood".
+- *Checked:* workspace tests, clippy, layers. LVS was run on 2,062 PDK cells with this code.
 
 ## Version 0.4.5 (2026-12-25)
 - A layer is picked automatically when drawing by two clicks or by corners, not only by dragging.

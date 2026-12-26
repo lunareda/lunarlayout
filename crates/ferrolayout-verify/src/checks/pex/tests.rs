@@ -88,3 +88,15 @@ fn parts_outside_the_chip_stay_beside_the_layout() -> Result<(), VerifyError> {
     assert!(refused.is_err_and(|e| e.to_string().contains("`mid`")));
     Ok(())
 }
+
+#[test]
+fn a_cell_named_with_a_digit_is_found_under_the_name_magic_gives_it() {
+    let written = "* NGSPICE file\n.subckt x018cell a b\nX0 a b a b nfet\n.ends\n".to_owned();
+    let found = crate::checks::lvs::with_own_name(written.clone(), "018cell");
+    assert!(has_subckt(&found, "018cell"), "{found}");
+    // A cell whose own name starts with an `x` keeps it.
+    assert_eq!(
+        crate::checks::lvs::with_own_name(written.clone(), "x018cell"),
+        written
+    );
+}

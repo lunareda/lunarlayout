@@ -307,7 +307,10 @@ fn judge(report: &mut LvsReport, json: &str) {
     report.status = match summary.verdict {
         Verdict::Mismatch => LvsStatus::Mismatch,
         Verdict::Unknown => {
-            report.problems.push(if report.result.is_empty() {
+            // Netgen does not compare a circuit without parts, such as that of a filler cell.
+            report.problems.push(if report.log.contains("has no elements and/or nodes") {
+                "there are no devices to compare".to_owned()
+            } else if report.result.is_empty() {
                 "Netgen ended without a result. Before version 1.5.230 it does not say when only the \
                  pins differ; a newer one does"
                     .to_owned()
@@ -363,13 +366,17 @@ fn extract(
          ext2spice lvs\next2spice subcircuit top on\next2spice -p ./ext -o layout.spice\n"
     );
     let out = magic::run(host, source, pdk, &steps, &["layout.spice"], timeout_ms)?;
-    Ok(extracted(&out, cell))
+    let mut found = extracted(&out, cell);
+    found
+        .problems
+        .extend(magic::missing_shapes(host, source, pdk));
+    Ok(found)
 }
 
 /// Check an extraction run that wrote `layout.spice`.
 pub(crate) fn extracted(out: &crate::ToolOutput, cell: &str) -> Extracted {
     let mut found = magic::findings(out);
-    let netlist = out.text("layout.spice").unwrap_or_default();
+    let netlist = with_own_name(out.text("layout.spice").unwrap_or_default(), cell);
     if found.problems.is_empty() && !Names::of(&netlist).defined.contains(&key(cell)) {
         found.problems.push(format!(
             "Magic wrote no netlist for `{cell}`; does the layout have labels for its pins?"
@@ -382,6 +389,30 @@ pub(crate) fn extracted(out: &crate::ToolOutput, cell: &str) -> Extracted {
         duration_ms: out.duration_ms,
         log: out.log.clone(),
     }
+}
+
+/// `netlist` with cell `cell` under its own name. Magic puts an `x` in front of a name that starts
+/// with a digit, as those of some memory cells do.
+pub(crate) fn with_own_name(netlist: String, cell: &str) -> String {
+    if !cell.starts_with(|c: char| c.is_ascii_digit()) {
+        return netlist;
+    }
+    let renamed = format!("x{cell}");
+    netlist
+        .split_inclusive('\n')
+        .map(|line| {
+            let mut words = line.split_whitespace();
+            let header = words
+                .next()
+                .is_some_and(|w| w.eq_ignore_ascii_case(".subckt"));
+            match words.next() {
+                Some(name) if header && name.eq_ignore_ascii_case(&renamed) => {
+                    line.replacen(name, cell, 1)
+                }
+                _ => line.to_owned(),
+            }
+        })
+        .collect()
 }
 
 fn read_text(host: &dyn ToolHost, path: &str) -> Result<String, VerifyError> {
