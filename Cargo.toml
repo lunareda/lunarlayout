@@ -3,18 +3,18 @@ resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
 
 [workspace.package]
-version = "0.4.7"
+version = "0.5.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/ferromicro/ferrolayout"
+repository = "https://github.com/lunareda/lunarlayout"
 rust-version = "1.88"
 
 [workspace.dependencies]
 # internal
-ferrolayout = { path = "crates/ferrolayout" }
-ferrolayout-verify = { path = "crates/ferrolayout-verify" }
-ferrolayout-engine = { path = "crates/ferrolayout-engine" }
-ferrolayout-egui = { path = "crates/ferrolayout-egui" }
+lunarlayout = { path = "crates/lunarlayout" }
+lunarlayout-verify = { path = "crates/lunarlayout-verify" }
+lunarlayout-engine = { path = "crates/lunarlayout-engine" }
+lunarlayout-egui = { path = "crates/lunarlayout-egui" }
 
 # foundation
 thiserror = "2"
@@ -26,7 +26,7 @@ i_overlay = "9.4"
 base64 = "0.22"
 # Windows only: stops a layout tool with every program it started.
 win32job = "2.1"
-# Keep in step with FerroSchem and FerroSignal: all must use the same egui version.
+# Keep in step with LunarSchem and LunarWave: all must use the same egui version.
 egui = "0.31"
 
 [workspace.lints.rust]

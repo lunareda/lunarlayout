@@ -1113,66 +1113,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ferrolayout"
-version = "0.4.7"
-dependencies = [
- "i_overlay",
- "miniz_oxide 0.8.9",
- "serde",
- "thiserror 2.0.21",
- "tiny-skia",
-]
-
-[[package]]
-name = "ferrolayout-app"
-version = "0.4.7"
-dependencies = [
- "eframe",
- "egui",
- "ferrolayout",
- "ferrolayout-egui",
- "ferrolayout-engine",
- "ferrolayout-verify",
- "muda",
- "rfd",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "ferrolayout-egui"
-version = "0.4.7"
-dependencies = [
- "egui",
- "ferrolayout",
- "ferrolayout-engine",
- "ferrolayout-verify",
- "serde_json",
-]
-
-[[package]]
-name = "ferrolayout-engine"
-version = "0.4.7"
-dependencies = [
- "base64 0.22.1",
- "ferrolayout",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "ferrolayout-verify"
-version = "0.4.7"
-dependencies = [
- "ferrolayout",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "win32job",
-]
-
-[[package]]
 name = "find-msvc-tools"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1908,6 +1848,66 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "lunarlayout"
+version = "0.5.0"
+dependencies = [
+ "i_overlay",
+ "miniz_oxide 0.8.9",
+ "serde",
+ "thiserror 2.0.21",
+ "tiny-skia",
+]
+
+[[package]]
+name = "lunarlayout-app"
+version = "0.5.0"
+dependencies = [
+ "eframe",
+ "egui",
+ "lunarlayout",
+ "lunarlayout-egui",
+ "lunarlayout-engine",
+ "lunarlayout-verify",
+ "muda",
+ "rfd",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "lunarlayout-egui"
+version = "0.5.0"
+dependencies = [
+ "egui",
+ "lunarlayout",
+ "lunarlayout-engine",
+ "lunarlayout-verify",
+ "serde_json",
+]
+
+[[package]]
+name = "lunarlayout-engine"
+version = "0.5.0"
+dependencies = [
+ "base64 0.22.1",
+ "lunarlayout",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "lunarlayout-verify"
+version = "0.5.0"
+dependencies = [
+ "lunarlayout",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "win32job",
+]
 
 [[package]]
 name = "malloc_buf"
@@ -4348,7 +4348,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.4.7"
+version = "0.5.0"
 
 [[package]]
 name = "yoke"

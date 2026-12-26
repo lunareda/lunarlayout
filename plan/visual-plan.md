@@ -1,7 +1,7 @@
-# Plan: A Readable Layout View (FerroLayout visual track)
+# Plan: A Readable Layout View (LunarLayout visual track)
 
 Status: **Proposal (2026-12-20)**, feasibility study only, nothing built yet. Work lands in
-`ferromicro/ferrolayout` after the split (see [viewer-upgrade-and-split.md](./viewer-upgrade-and-split.md)); estimates
+`lunareda/lunarlayout` after the split (see [viewer-upgrade-and-split.md](./viewer-upgrade-and-split.md)); estimates
 are in agent hours.
 
 ## 1. Why the view is hard to read
@@ -97,7 +97,7 @@ It is cheap, and it teaches well (it shows why via enclosure and spacing rules e
 - **Stage 2, true 3D (only if Stage 1 is not enough):**
   - Switch eframe from `glow` to `wgpu`; `egui_wgpu::CallbackTrait` is safe Rust. That gives a depth
     buffer, lighting, instancing of repeated cells, and an "x-ray" mode.
-  - This changes the renderer for all of FerroSchem and FerroLayout (WebGPU or WebGL2 on the web), so
+  - This changes the renderer for all of LunarSchem and LunarLayout (WebGPU or WebGL2 on the web), so
     it needs an ADR and a full desktop, web and phone pass.
   - **About 15-25 h. High risk.**
 

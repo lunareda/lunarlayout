@@ -1,0 +1,17 @@
+[package]
+name = "lunarlayout-engine"
+description = "Editing chip layouts: the command registry, selection and undo history shared by the LunarLayout app, LunarSchem, scripts and agents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+base64.workspace = true
+lunarlayout.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

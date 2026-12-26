@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Commands for FerroLayout that place resistors and capacitors of every kind a PDK has, in several sizes, and
+# Commands for LunarLayout that place resistors and capacitors of every kind a PDK has, in several sizes, and
 # their netlist for LVS. Used by pdk-rules.sh.
 #   klayout -b -r passives.rb -rd pdk=sky130A -rd netlist=passives.spice
 require 'json'

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Commands for FerroLayout that make an inverter from its schematic: place the devices, wire them, and
+# Commands for LunarLayout that make an inverter from its schematic: place the devices, wire them, and
 # label the pins. Also writes the netlist as each LVS
 # tool wants it. Used by pdk-rules.sh.
 #   klayout -b -r inverter.rb -rd pdk=sky130A -rd netlist=inverter

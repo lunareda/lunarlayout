@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Draw vias, wires, an inverter and transistors of every kind with FerroLayout's own commands and check them with the PDKs' rules in
+# Draw vias, wires, an inverter and transistors of every kind with LunarLayout's own commands and check them with the PDKs' rules in
 # Magic and in KLayout, and an inverter made from its schematic also with LVS, and rows of the PDKs' own cells. Both are needed: Magic draws contact cuts anew when it reads a file, so it does
 # not see whether they are placed right. Needs sky130A, gf180mcuD and ihp-sg13g2 in $PDK_ROOT.
 #   PDK_ROOT=~/pdks scripts/pdk-rules.sh
@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 : "${PDK_ROOT:?set it to the folder of the PDKs}"
 export PDK_ROOT
 . scripts/klayout-deck.sh
-cargo build --quiet --release --bin ferrolayout
+cargo build --quiet --release --bin lunarlayout
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -24,7 +24,7 @@ in_klayout() { # name, PDK, cell
 }
 
 check() { # name, PDK, edits, cell
-  target/release/ferrolayout exec --pdk "$2" --commands "$3" -o "$work/$1.gds" > /dev/null
+  target/release/lunarlayout exec --pdk "$2" --commands "$3" -o "$work/$1.gds" > /dev/null
   bad=0
   for tool in magic klayout; do
     log="$work/$1.$tool.log"
@@ -55,7 +55,7 @@ passives() { # PDK: also their kinds and sizes, as LVS sees them
   klayout -b -r scripts/passives.rb -rd pdk="$1" -rd netlist="$work/$name.spice" > "$work/$name.json"
   check "$name" "$1" "$work/$name.json" top || return 1
   klayout -b -r scripts/label-devices.rb -rd gds="$work/$name.gds" -rd pdk="$1" -rd netlist="$work/$name.spice"
-  target/release/ferrolayout lvs "$work/$name.gds" "$work/$name.spice" --cell top --pdk "$1" \
+  target/release/lunarlayout lvs "$work/$name.gds" "$work/$name.spice" --cell top --pdk "$1" \
     --pdk-root "$PDK_ROOT" --tool netgen > "$work/$name.log" 2>&1 \
     && echo "ok      $name matches in netgen" || { echo "FAILED  $name in netgen"; tail -n 12 "$work/$name.log"; return 1; }
 }
@@ -73,7 +73,7 @@ inverter() { # PDK: from the schematic to a layout that passes LVS too
   klayout -b -r scripts/inverter.rb -rd pdk="$1" -rd netlist="$work/$1" > "$work/inverter-$1.json"
   check "inverter-$1" "$1" "$work/inverter-$1.json" inverter || return 1
   for tool in netgen klayout; do
-    target/release/ferrolayout lvs "$work/inverter-$1.gds" "$work/$1.$tool.spice" --cell inverter \
+    target/release/lunarlayout lvs "$work/inverter-$1.gds" "$work/$1.$tool.spice" --cell inverter \
       --pdk "$1" --pdk-root "$PDK_ROOT" --tool $tool > "$work/$1.$tool.log" 2>&1 \
       && echo "ok      inverter-$1 matches in $tool" \
       || { echo "FAILED  inverter-$1 in $tool"; tail -n 12 "$work/$1.$tool.log"; return 1; }

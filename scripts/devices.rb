@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Commands for FerroLayout that place transistors of every kind a PDK has, in several sizes: the least,
+# Commands for LunarLayout that place transistors of every kind a PDK has, in several sizes: the least,
 # wide, long, and many gates. Used by pdk-rules.sh.
 #   klayout -b -r devices.rb -rd pdk=sky130A
 require 'json'

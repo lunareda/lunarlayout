@@ -3,7 +3,7 @@
 Status: **all slices are fixed and checked** (2026-12-24) in `v0.4.3`. What was found and left out is under "Open points".
 
 Every claim of the outside review of `v0.4.2`, and those of the `v0.4.0` review it carries on, was checked against `fa58c70`
-(FerroLayout) and `934ed76` (FerroSchem). Numbers are those of the reviews; `M1` to `M9` are the list "Medium & Low".
+(LunarLayout) and `934ed76` (LunarSchem). Numbers are those of the reviews; `M1` to `M9` are the list "Medium & Low".
 
 How each was checked:
 - **Reproduced:** a small program or test showed it, in a copy of the repository.
@@ -39,8 +39,8 @@ How each was checked:
 |---|---|---|
 | 1.1 | Reproduced: a tap on Undo is taken back at once and Redo is gone; a tap on Up overwrote a box in the cell above | Commands of a field carry the cell and state they are for, and go before those of buttons |
 | 5.4 | Reproduced: choosing the PDK does not bring up Width, Length and Gates | The form also remembers the cell and the PDK |
-| 1.2 | Read (FerroSchem) | A copy that failed is tried again; the old copy stays until the new one is written, and the user is told |
-| 1.4 | Reproduced: work is not offered within 60 s of a crash | Lock files, as FerroSchem has them; no clock and no reuse of process numbers |
+| 1.2 | Read (LunarSchem) | A copy that failed is tried again; the old copy stays until the new one is written, and the user is told |
+| 1.4 | Reproduced: work is not offered within 60 s of a crash | Lock files, as LunarSchem has them; no clock and no reuse of process numbers |
 | 1.5 | Read | `keep_now` says whether it worked; only then is the old copy deleted. Clear after a save during a write |
 | 1.3 | Reproduced: hangs for good | Refuse cells that hold themselves |
 | 1.6 | Reproduced: array past the limit, name of 70,000 letters, `Ω` in an older file, all accepted and then not savable | Check these when editing |
@@ -99,14 +99,14 @@ How each was checked:
 
 1. All checks of `AGENTS.md`, and `pdk-rules.sh`, `library-cells.sh`, `live-drc.sh`, `roundtrip.sh` and `edit-files.sh`.
 2. On screen in both desktop apps and in the browser, with the local agent.
-3. `plan/STATUS.md` and the guide; then, once approved, `v0.4.3` and FerroSchem pinned to it.
+3. `plan/STATUS.md` and the guide; then, once approved, `v0.4.3` and LunarSchem pinned to it.
 
 Each fix of a lost shape, a crash or a wrong result gets one regression test, in the test file of its area.
 
-## Pinning FerroSchem to the new version
+## Pinning LunarSchem to the new version
 
-It needs four one-line changes that do not build with `v0.4.2`. They were tested in a copy of FerroSchem with the changed
-FerroLayout: all its tests pass.
+It needs four one-line changes that do not build with `v0.4.2`. They were tested in a copy of LunarSchem with the changed
+LunarLayout: all its tests pass.
 
 | File | Change |
 |---|---|
@@ -115,7 +115,7 @@ FerroLayout: all its tests pass.
 | `crates/engine/src/simulation/hdl_links.rs` | `load_layout_with(host, &source, self.pdk_choice(params)?)` (N5) |
 | `crates/engine/src/verification/layout.rs` | `load_layout_with(host, &source, choice)` in place of `load_layout` (N5) |
 
-The fixes of 1.2 and M9 in FerroSchem do not need them.
+The fixes of 1.2 and M9 in LunarSchem do not need them.
 
 ## Open points
 

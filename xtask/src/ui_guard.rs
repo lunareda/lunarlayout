@@ -12,7 +12,7 @@ use std::{
     process::ExitCode,
 };
 
-const ROOT: &str = "crates/ferrolayout-egui/src";
+const ROOT: &str = "crates/lunarlayout-egui/src";
 const ALLOW_MARKER: &str = "ui-components: allow";
 const ALLOWED_PREFIXES: &[&str] = &["chrome.rs", "stipple.rs", "view/paint.rs"];
 const RAW_PATTERNS: &[&str] = &[
@@ -93,7 +93,7 @@ fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Scan one file's text. `rel` is the path below `crates/ferrolayout-egui/src`, with `/`.
+/// Scan one file's text. `rel` is the path below `crates/lunarlayout-egui/src`, with `/`.
 pub fn scan(rel: &str, text: &str) -> Vec<Finding> {
     if ALLOWED_PREFIXES.iter().any(|p| rel.starts_with(p)) {
         return Vec::new();

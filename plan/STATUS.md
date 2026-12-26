@@ -1,20 +1,24 @@
-# FerroLayout status
+# LunarLayout status
 
-On 2026-12-25 FerroEDA became FerroMicro and FerroWave became FerroSignal; the repository is `ferromicro/ferrolayout`.
+On 2026-12-26 FerroLayout became LunarLayout, FerroSchem LunarSchem, FerroSignal LunarWave and FerroMicro LunarEDA; the repository is `lunareda/lunarlayout`.
 
 ## Active focus
 The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-plan.md),
 [ADR 0001](./adr/0001-layout-editor.md). All slices are done, and so are the ten features of its second part, tagged
-`v0.4.0`. The newest tag is `v0.4.7`.
+`v0.4.0`. The newest tag is `v0.4.7`; the next is `v0.5.0`.
+
+## Version 0.5.0: the name is LunarLayout (2026-12-26)
+- The repository, the crates, the program, the names on screen and the icon changed; nothing else did.
+- The app starts with fresh settings, because its settings folder has the new name. LunarSchem needs tag `v0.5.0`.
 
 ## Version 0.4.7: host-configurable canvas navigation (2026-12-26)
 - Added `LayoutNavigation`, `LayoutDragAction`, and `LayoutView::navigation(...)` so hosts such as
-  FerroSchem can apply Canvas Navigation presets (Classic CAD, Pan-First Trackpad, Pan-First Mouse)
+  LunarSchem can apply Canvas Navigation presets (Classic CAD, Pan-First Trackpad, Pan-First Mouse)
   and `scroll_zooms` across both viewing and editing modes.
 - *Checked:* `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
   `cargo test --workspace` (including `canvas_navigation_settings_control_pan_select_and_scroll`),
   `cargo xtask` checks (`layers`, `brand-check`, `ui-components`, `headers`), `wasm32-unknown-unknown`
-  check, and manual verification in FerroSchem desktop on macOS.
+  check, and manual verification in LunarSchem desktop on macOS.
 
 ## Version 0.4.6: checks on PDK cells (2026-12-26)
 - A `.mag` child cell that draws nothing and only names a GDSII file is warned about, and Magic DRC,
@@ -26,7 +30,7 @@ The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-pl
 
 ## Version 0.4.5 (2026-12-25)
 - A layer is picked automatically when drawing by two clicks or by corners, not only by dragging.
-- *Checked:* all tests, and the box by two clicks in FerroSchem's web app.
+- *Checked:* all tests, and the box by two clicks in LunarSchem's web app.
 
 ## Usability and editing polish (2026-12-25)
 - **Canvas navigation and shortcuts:** kept canvas shortcuts active after clicking the toolbar or
@@ -49,9 +53,9 @@ The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-pl
   `brand-check`, `ui-components`, `headers`). *Not checked:* desktop window by hand.
 
 ## Shortcuts of the host pick no tool (2026-12-25)
-Ctrl+S in FerroSchem, pressed and let go within one slow frame, also picked the Device tool, whose key is S. Every key now asks the key press
+Ctrl+S in LunarSchem, pressed and let go within one slow frame, also picked the Device tool, whose key is S. Every key now asks the key press
 itself whether Cmd, Ctrl or Alt was held (`pressed_alone` in `view/input.rs`). It waits for the next tag.
-*Checked:* the tests and on screen in FerroSchem on Ubuntu 26.04, before the merge with the polish below; after it only `fmt` and clippy.
+*Checked:* the tests and on screen in LunarSchem on Ubuntu 26.04, before the merge with the polish below; after it only `fmt` and clippy.
 **Still to do:** `cargo test --workspace` on the merged code.
 
 ## `v0.4.4`: extraction with parts off the chip, and older Netgen (2026-12-25)
@@ -61,7 +65,7 @@ itself whether Cmd, Ctrl or Alt was held (`pressed_alone` in `view/input.rs`). I
   *Checked* with reports of 1.5.334 rewritten in the old form: a match, an extra pin, a renamed pin. *Not checked:* a real 1.5.133.
 - **`VerifyError::WhichPdk(names)`** when more than one PDK suits the layout, so that each app can offer the names in its own way. The
   command line names `--pdk`.
-- **Parts that are not on the chip** (FerroSchem issue 25): `splice_extracted` takes their names, keeps them beside the layout, and refuses one
+- **Parts that are not on the chip** (LunarSchem issue 25): `splice_extracted` takes their names, keeps them beside the layout, and refuses one
   on a net that the layout has no pin for. `placed_subckts` says which subcircuit places which.
 
 ## `v0.4.3`: fixes from the review of `v0.4.2` (2026-12-24)
@@ -78,14 +82,14 @@ itself whether Cmd, Ctrl or Alt was held (`pressed_alone` in `view/input.rs`). I
 - **Speed:** 16,000 shorted devices take 0.6 s in place of 7 s, live DRC of 12,100 vias 0.11 s in place of 0.28 s.
 - **API:** `LayoutSource::unsaved` takes the layout, `LvsReport::find_places` the host, and `load_layout_with` a `PdkChoice`.
 - *Checked:* all tests of both repositories; `pdk-rules.sh`, `library-cells.sh`, `live-drc.sh`, `roundtrip.sh` and `edit-files.sh` on
-  the three PDKs. On screen in the FerroLayout app and in FerroSchem's
+  the three PDKs. On screen in the LunarLayout app and in LunarSchem's
   desktop app (built with these changes): typing, Undo, an unsaved layout brought back after a crash, and a DEF block refused by
-  DRC. In FerroSchem's web app: devices in arrays, typing, Undo, the ruler and polygons.
+  DRC. In LunarSchem's web app: devices in arrays, typing, Undo, the ruler and polygons.
 - *Not checked:* Linux and Windows, among it the links for paths with special letters (`tools/native.rs`).
 
 ## `v0.4.2`: LEF and DEF, and large blocks (2026-12-24)
-For the digital design work in FerroSchem (its `plan/digital-plan.md`, target 6).
-- **Reading LEF and DEF** (`crates/ferrolayout/src/readers/lefdef/`): `.def` shows a placed and routed block, `.lef` the cells
+For the digital design work in LunarSchem (its `plan/digital-plan.md`, target 6).
+- **Reading LEF and DEF** (`crates/lunarlayout/src/readers/lefdef/`): `.def` shows a placed and routed block, `.lef` the cells
   and vias it describes. `load_layout` finds the LEF files beside the block and in the installed PDKs. Layers get the PDK's
   GDSII numbers by their names. Blocked areas are on a layer of their own, as they are no metal. The net of each wire and
   via is a property (`net_name`), and placed cells have their instance names.
@@ -105,7 +109,7 @@ For the digital design work in FerroSchem (its `plan/digital-plan.md`, target 6)
   is ignored.
 
 ## `v0.4.1`: Windows, and circuits drawn end to end (2026-12-24)
-Cells of the five FerroSchem examples were placed and wired by script on Windows 11, then taken through DRC, LVS and
+Cells of the five LunarSchem examples were placed and wired by script on Windows 11, then taken through DRC, LVS and
 extraction on sky130A.
 - **Windows:** paths without the `\\?\` prefix, `klayout_app.exe`, no console windows, junctions where links are refused.
 - **LVS:** supplies that are global in the schematic (`.GLOBAL`) are pins of the cells below the top. KLayout's sky130
@@ -138,7 +142,7 @@ extraction on sky130A.
 - **LVS differences on the drawing** (`checks/lvs/places.rs`): the names in the tool's report are looked up in its own
   extracted netlist and in the schematic, and the shapes found from there.
 - **For hosts:** `LayoutViewState::command_done` replaces `cell_placed` and `devices_placed`; `place_devices` and
-  `update_devices` read the libraries first; `Editor::join_steps` and `changed_cells` let FerroSchem review and undo
+  `update_devices` read the libraries first; `Editor::join_steps` and `changed_cells` let LunarSchem review and undo
   what scripts and assistants do.
 - *Shorts checked:* no false one in 1,085 finished library cells, and each of 899 made on purpose was found
   (`examples/library_wiring.rs`).
@@ -155,7 +159,7 @@ extraction on sky130A.
   KLayout for every cell of the 76 library files of the three PDKs (`scripts/library-cells.sh`, 21 s), and rows
   of placed cells pass the PDK's DRC (`scripts/pdk-rules.sh`). New API, hence `v0.3.0`.
 - **Quit and Cmd+Q ask about unsaved work,** as closing the window does. The app has a Mac menu of its own for
-  that (`apps/ferrolayout/src/mac_menu.rs`, with `muda`). Don't Save gives the work up for good.
+  that (`apps/lunarlayout/src/mac_menu.rs`, with `muda`). Don't Save gives the work up for good.
 - *Known limit:* the Dock's Quit, logging out and shutting down do not ask, because catching them needs `unsafe`
   code. The work is kept then, and offered at the next start.
 
@@ -164,11 +168,11 @@ The gates of [editor-plan.md](./editor-plan.md):
 1. **No known way to lose or corrupt a file.** 1,647 real files open and save unchanged, compared in KLayout
    (`scripts/roundtrip.sh`). New: `scripts/edit-files.sh [seed]` edits real files at random. What it saved reads back
    the same, a command that failed changed nothing, and undo gives the file as it was: 1,638 files, 12 seeds,
-   737,000 commands. KLayout reads the edited files as FerroLayout does.
-   *Found and fixed:* FerroSchem saved over a layout that another program had changed since; both apps now ask,
+   737,000 commands. KLayout reads the edited files as LunarLayout does.
+   *Found and fixed:* LunarSchem saved over a layout that another program had changed since; both apps now ask,
    also for work recovered after a crash.
 2. **A drawn layout passes DRC and LVS with the PDK's own decks:** `scripts/pdk-rules.sh`, for the three PDKs.
-3. **FerroSchem's full checks** pass on this version.
+3. **LunarSchem's full checks** pass on this version.
 4. **Tried on screen** in both desktop apps, and in the browser at desktop and phone size.
 
 - The user guide is [`docs/guide.md`](../docs/guide.md).
@@ -176,11 +180,11 @@ The gates of [editor-plan.md](./editor-plan.md):
   it has not run on this version.
 
 ## Slice 6, schematic and layout together (2026-12-22)
-- **The circuit of a cell** (`crates/ferrolayout/src/circuit/`) is worked out from its shapes and paired
+- **The circuit of a cell** (`crates/lunarlayout/src/circuit/`) is worked out from its shapes and paired
   with a SPICE netlist by names, sizes and connections. It finds its way with or without labels, and in a
   layout that is not finished. It is for finding things while drawing; whether both agree is for LVS to say.
 - **Net tool with a schematic:** a click names the net or device in the schematic, over the whole cell. The
-  other way round, what is picked in the schematic is marked and brought into view. In the FerroLayout app
+  other way round, what is picked in the schematic is marked and brought into view. In the LunarLayout app
   the schematic is a netlist file, listed in the Schematic panel and read again when it changes on disk.
 - **Place Devices** (`layout.devices.place`): draws the transistors of the schematic that the layout does
   not have yet, with their width, length, fingers and copies, wells, implants, contacts and ties, for
@@ -197,7 +201,7 @@ The gates of [editor-plan.md](./editor-plan.md):
   (over 60,000 shapes) only when drawing pauses.
 
 ## Slice 5, live DRC (2026-12-22)
-- **Rules checked while drawing** (`crates/ferrolayout/src/drc/`): width, spacing and notches, area,
+- **Rules checked while drawing** (`crates/lunarlayout/src/drc/`): width, spacing and notches, area,
   area of holes, cut size, and enclosure, with the rule names of the decks, for sky130A, gf180mcuD and
   ihp-sg13g2. The rules have a table of their own (`drc/rules.rs`): those for drawing (`tech/rules.rs`)
   are stricter in places, and a test keeps them at least as strict.
@@ -224,15 +228,15 @@ Left to the full DRC:
 - With more than 30,000 shapes in and around the view it asks to zoom in.
 
 ## Slice 4, checks (2026-12-22)
-- **`ferrolayout-verify`** is FerroSchem's `crates/verify`, moved here: DRC with Magic or KLayout, LVS
-  with Magic and Netgen or KLayout, extraction with Magic. FerroSchem uses it from here now. The app
+- **`lunarlayout-verify`** is LunarSchem's `crates/verify`, moved here: DRC with Magic or KLayout, LVS
+  with Magic and Netgen or KLayout, extraction with Magic. LunarSchem uses it from here now. The app
   that hosts it says where the programs are (`ToolLookup`); `SystemLookup` finds them, and the PDKs, in
   the environment, the login shell's and the usual folders.
 - **In the app:** the Checks panel. A check runs on a copy of the drawing, saved or not, so one can go
   on drawing; it can be stopped, and a result says when the layout has changed since. A violation is
   shown on the drawing with a click. The schematic side of LVS is a SPICE netlist, chosen, dropped on
   the window or given with `--netlist`.
-- **On the command line:** `ferrolayout drc`, `lvs` and `pex`, with the exit codes of FerroSchem's.
+- **On the command line:** `lunarlayout drc`, `lvs` and `pex`, with the exit codes of LunarSchem's.
 - **The same reports in both apps:** compared field by field for sky130A (clean, broken rules, a wrong
   width, extraction), gf180mcuD (LVS with KLayout) and ihp-sg13g2 (DRC with both).
 - Fixed with it: markers of a `.lyrdb` file were drawn a thousand times too small and not where their
@@ -245,7 +249,7 @@ Known limits: a packed
 `.gds.gz` can be checked in the app, but not from the command line.
 
 ## Slice 3, layout tools (2026-12-22)
-- **Polygon operations** (`crates/ferrolayout/src/region.rs`, on the `i_overlay` crate): union,
+- **Polygon operations** (`crates/lunarlayout/src/region.rs`, on the `i_overlay` crate): union,
   intersection, difference, exclusive or, grow and shrink. Results stay on the grid when the shapes
   are on it, and a hole is joined to the outline by a cut. Compared with KLayout on 40 sets of random
   shapes: boxes are equal, slanted sides differ by rounding, and round path ends by their number of
@@ -259,7 +263,7 @@ Known limits: a packed
 - **In the widget:** the tools Paint (A), Erase (E) and Via (C); a wire goes up or down a layer with U
   and D; the panel beside the drawing has the operations on shapes and on whole layers.
 - `examples/inverter-sky130A.json` is an inverter drawn with these commands. It passes the sky130A
-  decks in Magic and KLayout, and LVS against its circuit through FerroSchem.
+  decks in Magic and KLayout, and LVS against its circuit through LunarSchem.
 - Tried on screen with the local agent in both desktop apps, and in the browser over `sim-bridge`. That
   led to: a tool without a layer says so at the first click and on the drawing, Esc in an open list
   only closes the list, the view and the toolbar keep still while drawing, and the toolbar fits a phone.
@@ -270,14 +274,14 @@ Known limits: a via that no wire reaches can be smaller than the least area of i
 piece shorter than its width can differ from KLayout by a few nanometres at that place.
 
 ## Slice 2, editing on the canvas (2026-12-22)
-- **Drawing tools in the widget** (`crates/ferrolayout-egui/src/view/edit/`): select, move, stretch,
+- **Drawing tools in the widget** (`crates/lunarlayout-egui/src/view/edit/`): select, move, stretch,
   copy, turn, delete, boxes, polygons, paths, labels, placed cells, with snapping, previews, keys and
   touch. `LayoutView::editing` has them; `LayoutView::viewing` shows the same editor without, and going
   from one to the other keeps the view. The widget changes nothing itself: its response holds the
   commands for the host to run.
-- **FerroLayout is an editor:** New, Save, Save As, Undo, Redo, a question before unsaved work is
+- **LunarLayout is an editor:** New, Save, Save As, Undo, Redo, a question before unsaved work is
   dropped, and recovery after a stop.
-- **FerroSchem hosts the same editor** in its layout tabs (its ADR 0039), on its branch `layout-editor`,
+- **LunarSchem hosts the same editor** in its layout tabs (its ADR 0039), on its branch `layout-editor`,
   with DRC, LVS and extraction on unsaved layouts.
 - Drawn on screen in the app, saved, and read back exactly by KLayout.
 
@@ -289,37 +293,37 @@ their layers have no GDSII numbers.
   looks, nodes, dates, library records, Latin-1 text, KLayout's data about generated cells. An edited
   cell loses only that last part, because KLayout would build the cell again from it.
   `scripts/roundtrip.sh` opens, saves and compares in KLayout: 1,647 files are the same (the 430 of
-  the three PDKs and 1,217 from FerroSchem's `reference/real_circuits`), 776 of them with generated
+  the three PDKs and 1,217 from LunarSchem's `reference/real_circuits`), 776 of them with generated
   cells. That run found that KLayout knows its own cell only in the first place of a file.
 - **Items have ids**, cells are shared (`Arc<Cell>`), and `Hierarchy::update` measures again only
   what an edit touched.
-- **`crates/ferrolayout-engine`:** `Editor` with its commands (`layout.commands` lists them): cells,
+- **`crates/lunarlayout-engine`:** `Editor` with its commands (`layout.commands` lists them): cells,
   shapes, placements, selection, move, copy, turn, delete, change layer, batches, undo and redo.
-- **`ferrolayout exec [file.gds] --commands edits.json -o out.gds`** edits without a window. Files are
-  replaced safely, as FerroSchem does it.
-- `cargo xtask ui-components` looked in a folder of FerroSignal's and so checked nothing; it now checks
+- **`lunarlayout exec [file.gds] --commands edits.json -o out.gds`** edits without a window. Files are
+  replaced safely, as LunarSchem does it.
+- `cargo xtask ui-components` looked in a folder of LunarWave's and so checked nothing; it now checks
   the widget, and fails when it finds no files.
-- FerroSchem builds on these crates without a change, and its layout tests pass (tried in a copy). It
+- LunarSchem builds on these crates without a change, and its layout tests pass (tried in a copy). It
   stays on `v0.1.1`.
 
 ## The viewer (2026-12-20)
-- Imported from FerroSchem (`ferromicro/ferroschem`, branch `feat/ferrolayout-viewer`, commit
+- Imported from LunarSchem (`lunareda/lunarschem`, branch `feat/lunarlayout-viewer`, commit
   `c14473e`), where it was built as `crates/layout-view` and `crates/layout-view-egui`. Design:
-  FerroSchem's ADR 0034 and `plan/ferrolayout-plan.md`, `plan/ferrolayout-visual-plan.md`.
-- `ferrolayout`: GDSII (also gzipped), Magic, `.lyp` and `.lyrdb` readers with size limits; cell
+  LunarSchem's ADR 0034 and `plan/lunarlayout-plan.md`, `plan/lunarlayout-visual-plan.md`.
+- `lunarlayout`: GDSII (also gzipped), Magic, `.lyp` and `.lyrdb` readers with size limits; cell
   hierarchy; bounded display list (biggest cells first, outlines for what a limit leaves out);
   spatial index; SVG/PNG export; technology profiles for sky130A, gf180mcu and ihp-sg13g2 (roles,
   doping, heights, PDK layer names) with a name-based fallback; net trace, gates and
   cross-section.
-- `ferrolayout-egui`: the canvas widget (display modes Clean, Routing, Devices and PDK; focus and
+- `lunarlayout-egui`: the canvas widget (display modes Clean, Routing, Devices and PDK; focus and
   solo; rulers; Net, Gates and Section tools; DRC markers; layer list and cell tree) and the
   shared toolbar `view_tools`.
-- `apps/ferrolayout`: the desktop viewer (FerroLayout mark as window icon and in the toolbar) and
+- `apps/lunarlayout`: the desktop viewer (LunarLayout mark as window icon and in the toolbar) and
   the `inspect` and `render` commands.
-- Tag `v0.1.0`: the first one FerroSchem depends on.
+- Tag `v0.1.0`: the first one LunarSchem depends on.
 - Tag `v0.1.1` (2026-12-22): a view that shows the whole cell fits it again when its space changes,
   as when a panel docks beside it; a view the user moved or zoomed stays as it is.
 
 ## Later
-- 2.5D and 3D views (FerroSchem's visual plan items G1 and G2), after the first release.
+- 2.5D and 3D views (LunarSchem's visual plan items G1 and G2), after the first release.
 - Stippled SVG/PNG export; `.lyp` `transparent`, `width` and `marked`.

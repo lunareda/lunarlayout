@@ -1,0 +1,20 @@
+[package]
+name = "lunarlayout-egui"
+description = "egui widget for viewing and editing chip layouts, with stippled layers, cell hierarchy, rulers, and DRC markers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+egui.workspace = true
+lunarlayout.workspace = true
+lunarlayout-engine.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+lunarlayout-verify.workspace = true
+
+[lints]
+workspace = true

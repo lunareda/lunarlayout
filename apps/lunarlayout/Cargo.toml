@@ -1,0 +1,32 @@
+[package]
+name = "lunarlayout-app"
+description = "LunarLayout, a standalone IC layout viewer and editor with headless editing and SVG/PNG rendering"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+# For locks on files.
+rust-version = "1.89"
+publish = false
+
+[[bin]]
+name = "lunarlayout"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["accesskit", "default_fonts", "glow", "x11", "wayland", "persistence"] }
+egui.workspace = true
+lunarlayout.workspace = true
+lunarlayout-engine.workspace = true
+lunarlayout-egui.workspace = true
+lunarlayout-verify.workspace = true
+rfd = "0.15"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+muda = { version = "0.17", default-features = false }
+
+[lints]
+workspace = true

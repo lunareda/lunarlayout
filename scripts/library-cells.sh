@@ -7,13 +7,13 @@ set -eu
 cd "$(dirname "$0")/.."
 : "${PDK_ROOT:?set it to the folder of the PDKs}"
 export PDK_ROOT
-cargo build --quiet --release --bin ferrolayout
+cargo build --quiet --release --bin lunarlayout
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export work
 echo '[{"id": "layout.library.find", "params": {"limit": 100000}}]' > "$work/find.json"
 for pdk; do
-  target/release/ferrolayout exec --pdk "$pdk" --commands "$work/find.json" > "$work/$pdk.json"
+  target/release/lunarlayout exec --pdk "$pdk" --commands "$work/find.json" > "$work/$pdk.json"
   # One file with commands for each library: all cells that no other cell of it uses.
   jq -r '.results[0].problems[]' "$work/$pdk.json"
   jq -c '.results[0].cells | map(select(.top)) | group_by(.from)[] | {from: .[0].from, steps: (to_entries
@@ -30,7 +30,7 @@ for pdk; do
   done
 done > "$work/all"
 xargs -0 -n 3 -P 6 sh -c '
-  target/release/ferrolayout exec --pdk "$1" --commands "$work/$2.steps" -o "$work/$2.gds" > /dev/null \
+  target/release/lunarlayout exec --pdk "$1" --commands "$work/$2.steps" -o "$work/$2.gds" > /dev/null \
     || { echo "NOT PLACED $3"; exit 1; }
   klayout -b -r scripts/library-cells.rb -rd from="$3" -rd to="$work/$2.gds"
   status=$?

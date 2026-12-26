@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Commands for FerroLayout that put guard rings of every kind around transistors. Used by pdk-rules.sh.
+# Commands for LunarLayout that put guard rings of every kind around transistors. Used by pdk-rules.sh.
 #   klayout -b -r rings.rb -rd pdk=sky130A
 require 'json'
 

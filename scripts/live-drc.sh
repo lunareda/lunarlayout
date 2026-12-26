@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 : "${PDK_ROOT:?set it to the folder of the PDKs}"
 . scripts/klayout-deck.sh
 seed=${1:-1}
-cargo build --quiet --release --bin ferrolayout
+cargo build --quiet --release --bin lunarlayout
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 echo '[{ "id": "layout.check" }]' > "$work/check.json"
@@ -20,7 +20,7 @@ compare() { # name, PDK, cells, layers to damage, more for live-drc-cells.rb
   klayout -b -r scripts/live-drc-cells.rb -rd input="$cells" -rd output="$work/$name.gds" \
     -rd layers="$layers" -rd seed="$seed" "$@"
   set -- "$name" "$pdk"
-  target/release/ferrolayout exec "$work/$1.gds" --pdk "$2" --commands "$work/check.json" > "$work/$1.json"
+  target/release/lunarlayout exec "$work/$1.gds" --pdk "$2" --commands "$work/check.json" > "$work/$1.json"
   run_deck "$1" "$2" top > "$work/$1.log" 2>&1 || { tail -n 5 "$work/$1.log"; return 1; }
   echo "== $1 ($2)" > "$work/$1.txt"
   klayout -b -r scripts/live-drc-compare.rb -rd live="$work/$1.json" \
@@ -34,7 +34,7 @@ cells() { # name, PDK, library, layers
 # The cells use the lower layers only: for the others, vias and wires between all metals.
 vias() { # name, PDK, metals, cuts
   klayout -b -r scripts/vias.rb -rd metals="$3" -rd low="" > "$work/$1.edits"
-  target/release/ferrolayout exec --pdk "$2" --commands "$work/$1.edits" -o "$work/$1.whole.gds" > /dev/null
+  target/release/lunarlayout exec --pdk "$2" --commands "$work/$1.edits" -o "$work/$1.whole.gds" > /dev/null
   compare "$1" "$2" "$work/$1.whole.gds" "$3 $4" -rd count=1 -rd damages=80 -rd widest=1000
 }
 jobs=
