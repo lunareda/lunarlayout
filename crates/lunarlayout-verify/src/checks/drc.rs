@@ -101,13 +101,10 @@ pub struct DrcOptions {
     pub deck_options: BTreeMap<String, String>,
     /// A KLayout deck to use instead of the PDK's.
     pub deck: Option<String>,
-    /// Shapes and references drawn in the cell itself.
+    /// Shapes and references drawn in the cell itself. No longer read; kept so that hosts built for 0.5.0
+    /// still compile.
     pub own_items: usize,
 }
-
-/// Magic's `gds flatten true` moves cells of up to 10 shapes into their parents. It does the same to the
-/// top cell, which has no parent: the cell is then empty and reads as clean. Stay well above that limit.
-const FLATTEN_ABOVE: usize = 100;
 
 /// Check `cell` with a KLayout rule deck.
 ///
@@ -248,7 +245,29 @@ pub fn run_magic_drc(
     cell: &str,
     options: &DrcOptions,
 ) -> Result<DrcReport, VerifyError> {
-    let load = magic::load_steps(source, pdk, cell, options.own_items > FLATTEN_ABOVE)?;
+    // Contacts in cells of their own only pass when merged with their surroundings, as the PDKs' own DRC
+    // scripts do while reading GDSII. Magic's merging also takes a checked cell of a few shapes, which has
+    // no parent: it is then empty, and is checked again as it is.
+    let report = magic_drc(host, source, pdk, cell, options, true)?;
+    let emptied = report
+        .problems
+        .iter()
+        .any(|p| p.ends_with("the cell is empty"));
+    if emptied && source.format == LayoutFormat::Gds {
+        return magic_drc(host, source, pdk, cell, options, false);
+    }
+    Ok(report)
+}
+
+fn magic_drc(
+    host: &dyn ToolHost,
+    source: &LayoutSource,
+    pdk: &Pdk,
+    cell: &str,
+    options: &DrcOptions,
+    merge_small_cells: bool,
+) -> Result<DrcReport, VerifyError> {
+    let load = magic::load_steps(source, pdk, cell, merge_small_cells)?;
     // `drc(full)` is the sign-off rule set; the default one is made for speed while drawing.
     // Magic marks a shape that is too thin just outside it, and lists only marks inside the box. With
     // the box around the cell, a thin wire along the cell's edge goes unseen, so the box is made larger.

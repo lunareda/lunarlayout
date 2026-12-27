@@ -3,11 +3,13 @@
 On 2026-12-26 FerroLayout became LunarLayout, FerroSchem LunarSchem, FerroSignal LunarWave and FerroMicro LunarEDA; the repository is `lunareda/lunarlayout`.
 
 ## Active focus
-- **Three faults in Magic checks, found by comparing with the tools run directly (2026-12-27):**
+- **Four faults in Magic checks, found by comparing with the tools run directly (2026-12-27):**
   - Extraction flattened the parts a PDK marks `device primitive` (SKY130 metal capacitors) into loose wires, so
     they were missing from the netlist. They are now kept.
   - A GDSII cell whose name the PDK tells Magic to merge (SKY130 `*_CDNS_*`) was "empty" when it was the one checked.
   - Magic locked the `.mag` files, so a second run on the same cell got them read-only; locking is off.
+  - Magic DRC merged contact cells only in cells of over 100 items, so small cells got false violations; it now
+    merges in every GDSII cell and checks a cell that comes out empty again as it is.
   - *Checked:* on macOS with SKY130, by hand and in `scripts/pdk-checks` of LunarSchem. *Not checked:* Linux, Windows.
     LunarSchem gets them with a new tag, needed before its release.
 - **LVS names the pins a layout lacks (2026-12-27):** when devices and nets are as many on both sides and Netgen fails
