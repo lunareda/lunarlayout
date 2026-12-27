@@ -48,6 +48,8 @@ pub struct Settings {
     pub pdk_root: String,
     pub timeout_ms: u64,
     pub resistance: bool,
+    /// Read a GDSII layout a second time to check its connections.
+    pub check_connections: bool,
     /// The PDK; the one the layout is drawn for when empty.
     #[serde(skip)]
     pub pdk: String,
@@ -75,6 +77,7 @@ impl Default for Settings {
             pdk_root: String::new(),
             timeout_ms: DEFAULT_TIMEOUT_MS,
             resistance: false,
+            check_connections: true,
             pdk: String::new(),
             netlist: String::new(),
             netlist_cell: String::new(),
@@ -210,6 +213,7 @@ pub fn run(
                 includes: settings.includes.clone(),
                 black_boxes: settings.black_boxes.clone(),
                 deck_options: settings.deck_options.clone(),
+                single_reading: !settings.check_connections,
             };
             let check = match settings.lvs_tool {
                 Tool::Klayout => run_klayout_lvs,
@@ -227,6 +231,7 @@ pub fn run(
             let options = PexOptions {
                 timeout_ms,
                 resistance: settings.resistance,
+                single_reading: !settings.check_connections,
             };
             Report::Extraction(run_pex(host, &source, &pdk, &cell, options)?)
         }

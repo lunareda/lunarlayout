@@ -17,9 +17,9 @@ use crate::io::AppError;
 use crate::save::write_file;
 
 pub const USAGE: &str = "  lunarlayout drc <layout> [--tool klayout|magic] [--deck FILE]
-  lunarlayout lvs <layout> <netlist.spice> [--tool netgen|klayout] [--netlist-cell NAME]
+  lunarlayout lvs <layout> <netlist.spice> [--tool netgen|klayout] [--netlist-cell NAME] [--no-connection-check]
                   [--include FILE] [--black-box CELL]
-  lunarlayout pex <layout> [-o out.spice] [--resistance]
+  lunarlayout pex <layout> [-o out.spice] [--resistance] [--no-connection-check]
     each with [--cell NAME] [--pdk NAME] [--pdk-root DIR] [--timeout SECONDS]
               [--deck-option NAME=VALUE] [--log FILE] [--json]";
 
@@ -70,6 +70,9 @@ pub fn check(check: Check, args: &[String]) -> Result<ExitCode, AppError> {
             ("--black-box", Check::Lvs) => settings.black_boxes.push(value()?),
             ("-o" | "--output", Check::Extraction) => output = Some(value()?),
             ("--resistance", Check::Extraction) => settings.resistance = true,
+            ("--no-connection-check", Check::Lvs | Check::Extraction) => {
+                settings.check_connections = false;
+            }
             (other, _) if !other.starts_with('-') => files.push(other.to_owned()),
             (other, _) => return Err(usage(format!("unexpected argument: {other}"))),
         }

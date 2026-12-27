@@ -263,6 +263,13 @@ fn judge(report: &mut LvsReport, out: &ToolOutput, netlist: &DeckNetlist, black_
     }
 
     report.problems.extend(db.errors.iter().cloned());
+    // Nothing was compared, such as when every device is an empty cell to the deck: not a mismatch.
+    if devices == (0, 0) {
+        report
+            .problems
+            .push("there are no devices to compare".to_owned());
+        return;
+    }
     if found.total > 0 {
         let top = netlist.cell_name(&report.schematic_cell);
         if found.differences.iter().all(|d| d.cell != top) {

@@ -78,6 +78,8 @@ pub struct LvsOptions {
     pub black_boxes: Vec<String>,
     /// Extra variables for a KLayout deck, over our defaults.
     pub deck_options: BTreeMap<String, String>,
+    /// Read a GDSII layout once only, leaving out the second reading that checks its connections.
+    pub single_reading: bool,
 }
 
 /// The schematic's side.
@@ -117,14 +119,17 @@ impl LvsReport {
 }
 
 impl LvsReport {
-    /// Say so when only pins differ: as many devices and nets on both sides, and Netgen failing on
-    /// the pins alone. A block whose supply rails have no labels looks like that.
+    /// As many devices and nets on both sides, and Netgen failing on the pins alone.
+    fn only_pins_differ(&self) -> bool {
+        self.status == LvsStatus::Mismatch
+            && self.result.contains("failed pin matching")
+            && self.devices.layout == self.devices.schematic
+            && self.nets.layout == self.nets.schematic
+    }
+
+    /// Say so when only pins differ. A block whose supply rails have no labels looks like that.
     fn explain_pins(&mut self, schematic: &SchematicNetlist<'_>) {
-        if self.status != LvsStatus::Mismatch
-            || !self.result.contains("failed pin matching")
-            || self.devices.layout != self.devices.schematic
-            || self.nets.layout != self.nets.schematic
-        {
+        if !self.only_pins_differ() {
             return;
         }
         let missing = globals::pins_without_label(
@@ -186,23 +191,68 @@ pub fn run_lvs(
     schematic: SchematicNetlist<'_>,
     options: &LvsOptions,
 ) -> Result<LvsReport, VerifyError> {
-    let report = compare(host, source, pdk, cell, &schematic, options, false)?;
+    let as_drawn = Reading::default();
+    let report = compare(host, source, pdk, cell, &schematic, options, as_drawn)?;
     if source.format != LayoutFormat::Gds || report.status != LvsStatus::Mismatch {
         return Ok(report);
     }
     // From GDSII, with the cells without text merged while reading, a cell left below the top can lose the
     // connection to its substrate, and a right layout then differs. Flat, it does not; but flat only is no
     // better: the shared shapes of mirrored memory cells then count once. So a match either way is one.
-    let mut flat = match compare(host, source, pdk, cell, &schematic, options, true) {
-        Ok(flat) if flat.status == LvsStatus::Match => flat,
-        _ => return Ok(report),
-    };
-    flat.duration_ms += report.duration_ms;
-    flat.notes.push(
-        "matched with the layout flattened; as drawn, cell by cell, Netgen found differences"
-            .to_owned(),
-    );
-    Ok(flat)
+    let mut retries = vec![(
+        Reading {
+            flat: true,
+            ..as_drawn
+        },
+        "matched with the layout flattened; as drawn, cell by cell, Netgen found differences",
+    )];
+    // Magic does not make a pin of every label it reads from GDSII, even of one inside a pin shape.
+    if report.only_pins_differ() {
+        retries.push((
+            Reading {
+                labels_as_pins: true,
+                ..as_drawn
+            },
+            "matched with every label of the cell taken as a pin; Magic made pins of only some, so a \
+             netlist extracted from this file lacks the others",
+        ));
+    }
+    let mut report = report;
+    let mut spent = report.duration_ms;
+    for (reading, note) in retries {
+        let Ok(mut again) = compare(host, source, pdk, cell, &schematic, options, reading) else {
+            continue;
+        };
+        spent += again.duration_ms;
+        if again.status == LvsStatus::Match {
+            again.duration_ms = spent;
+            again.notes.push(note.to_owned());
+            return Ok(again);
+        }
+    }
+    // A mismatch may be Magic's reading of the file and not the layout's.
+    let second = !options.single_reading && source.format == LayoutFormat::Gds;
+    let flat = second.then(|| {
+        crate::pex::connections_netlist(host, source, pdk, cell, false, options.timeout_ms)
+    });
+    if let Some(Ok(flat)) = flat {
+        report.notes.extend(crate::pex::second_look(
+            host,
+            source,
+            pdk,
+            cell,
+            &flat,
+            options.timeout_ms,
+        ));
+    }
+    Ok(report)
+}
+
+/// How the layout is read for one comparison.
+#[derive(Clone, Copy, Default)]
+struct Reading {
+    flat: bool,
+    labels_as_pins: bool,
 }
 
 /// One extraction of the layout, flat or cell by cell, and its comparison.
@@ -213,7 +263,7 @@ fn compare(
     cell: &str,
     schematic: &SchematicNetlist<'_>,
     options: &LvsOptions,
-    flat: bool,
+    reading: Reading,
 ) -> Result<LvsReport, VerifyError> {
     let setup = pdk.netgen_setup.clone().ok_or_else(|| {
         VerifyError::Invalid(format!("PDK `{}` has no Netgen set-up file", pdk.name))
@@ -231,7 +281,7 @@ fn compare(
     // With all cells in it: one from another file can need a global net too.
     spice = globals::as_pins(&spice, schematic.cell);
 
-    let extracted = extract(host, source, pdk, cell, flat, options.timeout_ms)?;
+    let extracted = extract(host, source, pdk, cell, reading, options.timeout_ms)?;
     report.duration_ms = extracted.duration_ms;
     report.log = extracted.log;
     report.notes.extend(extracted.notes);
@@ -359,7 +409,15 @@ fn judge(report: &mut LvsReport, json: &str) {
         report.difference_count = details.total;
         report.differences = details.differences;
     }
+    // Netgen also fails a cell without any part on either side, such as a filler cell, on its pins.
+    let empty = report.problems.is_empty() && details.devices == (0, 0);
     report.status = match summary.verdict {
+        Verdict::Mismatch | Verdict::Unknown if empty => {
+            report
+                .problems
+                .push("there are no devices to compare".to_owned());
+            LvsStatus::Incomplete
+        }
         Verdict::Mismatch => LvsStatus::Mismatch,
         Verdict::Unknown => {
             // Netgen does not compare a circuit without parts, such as that of a filler cell.
@@ -412,11 +470,16 @@ fn extract(
     source: &LayoutSource,
     pdk: &Pdk,
     cell: &str,
-    flat: bool,
+    reading: Reading,
     timeout_ms: u64,
 ) -> Result<Extracted, VerifyError> {
     let load = magic::load_steps(source, pdk, cell, false)?;
-    let flat = if flat {
+    let pins = if reading.labels_as_pins {
+        "edit\nselect top cell\nport makeall\n"
+    } else {
+        ""
+    };
+    let flat = if reading.flat {
         format!(
             "{}select top cell\n",
             magic::flatten_steps(&magic::tcl_word(cell)?)
@@ -426,7 +489,7 @@ fn extract(
     };
     // Without `extract path`, Magic writes next to the cells, which may be the PDK's own folder.
     let steps = format!(
-        "{load}{flat}file mkdir ext\nextract path ./ext\nextract all\n\
+        "{load}{pins}{flat}file mkdir ext\nextract path ./ext\nextract all\n\
          ext2spice lvs\next2spice subcircuit top on\next2spice -p ./ext -o layout.spice\n"
     );
     let out = magic::run(host, source, pdk, &steps, &["layout.spice"], timeout_ms)?;

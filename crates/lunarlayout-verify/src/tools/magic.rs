@@ -58,6 +58,42 @@ fn merge_unlabelled(checked: &str) -> String {
     )
 }
 
+/// Steps that read `design.gds` with every cell but `checked` merged into its parents, its texts left out so
+/// that the pin names of two instances do not join their nets. Only good for a second look at what is
+/// connected: the names of inner nets are lost.
+fn merge_all(checked: &str) -> String {
+    format!(
+        "set fs_gds [open design.gds rb]\nset fs_copy [open merged.gds wb]\nset fs_cell {{}}\n\
+         set fs_names {{}}\nset fs_drop 0\n\
+         while {{[binary scan [set fs_head [read $fs_gds 4]] Sucu fs_length fs_record] == 2 && $fs_length >= 4}} {{\n\
+         set fs_body [read $fs_gds [expr {{$fs_length - 4}}]]\n\
+         if {{$fs_record == 6}} {{ set fs_cell [string trimright $fs_body \\0]; lappend fs_names $fs_cell }}\n\
+         if {{$fs_record == 12 && $fs_cell ne {checked}}} {{ set fs_drop 1 }}\n\
+         if {{!$fs_drop}} {{ puts -nonewline $fs_copy $fs_head$fs_body }}\n\
+         if {{$fs_record == 17}} {{ set fs_drop 0 }}\n}}\n\
+         close $fs_gds\nclose $fs_copy\n\
+         foreach fs_cell $fs_names {{\n\
+         if {{$fs_cell ne {checked}}} {{\n\
+         gds flatglob [string map {{\\\\ \\\\\\\\ * \\\\* ? \\\\? \\[ \\\\\\[ \\] \\\\\\]}} $fs_cell]\n}}\n}}\n"
+    )
+}
+
+/// As [`load_steps`] for a GDSII file, but with every cell below `cell` merged while reading.
+pub(crate) fn merged_load_steps(
+    source: &LayoutSource,
+    pdk: &Pdk,
+    cell: &str,
+) -> Result<String, VerifyError> {
+    let word = tcl_word(cell)?;
+    Ok(load_steps(source, pdk, cell, false)?.replace(
+        &format!(
+            "{}gds ordering on\ngds read design.gds",
+            merge_unlabelled(&word)
+        ),
+        &format!("{}gds ordering on\ngds read merged.gds", merge_all(&word)),
+    ))
+}
+
 /// Steps that replace the loaded cell `checked` (a `tcl_word`) by a flat copy of it under the same name.
 ///
 /// Not flattened: the parts a PDK marks `device primitive`, such as SKY130's metal capacitors. Magic knows
@@ -76,6 +112,10 @@ pub(crate) fn flatten_steps(checked: &str) -> String {
          fs_drop {checked}\ncellname rename fs_flat {checked}\n"
     )
 }
+
+/// Steps that write the text of every label of the loaded cell to the result, one `label` line each.
+pub(crate) const LIST_LABELS: &str = "select clear\nselect area labels\n\
+     foreach fs_label [setlabel text] { puts $fs_out \"label\\t$fs_label\" }\nselect top cell\n";
 
 /// Steps that load `cell` and stop with an error when anything is off.
 pub(crate) fn load_steps(
