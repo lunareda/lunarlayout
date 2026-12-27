@@ -10,8 +10,8 @@ use lunarlayout_engine::Editor;
 use lunarlayout_verify::{
     DEFAULT_TIMEOUT_MS, DrcOptions, DrcReport, LayoutSource, LvsOptions, LvsReport, MAX_NETLIST,
     OpenedLayout, PdkChoice, PexOptions, PexReport, SchematicNetlist, Tool, ToolHost, VerifyError,
-    lvs::{circuit_for, first_subckt},
-    open_layout, run_klayout_drc, run_klayout_lvs, run_lvs, run_magic_drc, run_pex, with_pdk,
+    lvs::circuit_for, open_layout, run_klayout_drc, run_klayout_lvs, run_lvs, run_magic_drc,
+    run_pex, with_pdk,
 };
 use serde::{Deserialize, Serialize};
 
@@ -176,17 +176,7 @@ pub fn run(
             let text = format!("no cell `{name}` in the layout");
             return Err(VerifyError::Invalid(text));
         }
-        // The layout of the netlist's circuit, if there is one by its name.
-        None => wanted
-            .map(str::to_owned)
-            .or_else(|| first_subckt(&spice))
-            .and_then(|s| {
-                layout
-                    .cells
-                    .iter()
-                    .find(|c| c.name.eq_ignore_ascii_case(&s))
-            })
-            .map_or_else(|| biggest(&layout), |c| Ok(c.name.clone()))?,
+        None => cell_for(&layout, &spice, wanted)?,
     };
     let timeout_ms = settings.timeout_ms;
     let mut places = PlacedMarkers::default();
@@ -247,6 +237,22 @@ pub fn run(
         cell,
         places,
     })
+}
+
+/// The layout cell to compare with a netlist: that of circuit `wanted`, or else the biggest one. A netlist
+/// without a circuit of that name has its first compared, with the cell of its name if there is one.
+fn cell_for(layout: &Layout, spice: &str, wanted: Option<&str>) -> Result<String, VerifyError> {
+    let whole = biggest(layout)?;
+    let circuit = wanted
+        .map(str::to_owned)
+        .or_else(|| circuit_for(spice, Some(&whole)));
+    let named = |s: String| {
+        layout
+            .cells
+            .iter()
+            .find(|c| c.name.eq_ignore_ascii_case(&s))
+    };
+    Ok(circuit.and_then(named).map_or(whole, |c| c.name.clone()))
 }
 
 fn biggest(layout: &Layout) -> Result<String, VerifyError> {
@@ -355,6 +361,27 @@ mod tests {
             return Err("a DEF block was checked".into());
         };
         assert!(why.to_string().contains("from the outside"), "{why}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_netlist_is_compared_with_the_layout_of_its_block() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let mut editor = Editor::blank("LIB", "block", None)?;
+        editor.execute("layout.cell.add", &serde_json::json!({ "name": "fill" }))?;
+        for cell in ["fill", "block"] {
+            editor.execute("layout.cell.open", &serde_json::json!({ "name": cell }))?;
+            let square = serde_json::json!({ "layer": "68/20", "rect": [0, 0, 1, 1] });
+            editor.execute("layout.shape.add", &square)?;
+        }
+        let place = serde_json::json!({ "of": "fill", "at": [2, 0] });
+        editor.execute("layout.instance.add", &place)?;
+        let layout = editor.layout();
+        // Place and route lists the standard cells first.
+        let netlist = ".subckt fill A\n.ends\n.subckt Block A\nX0 A fill\n.ends\n";
+        assert_eq!(cell_for(layout, netlist, None)?, "block");
+        assert_eq!(cell_for(layout, netlist, Some("FILL"))?, "fill");
+        assert_eq!(cell_for(layout, ".subckt fill A\n.ends\n", None)?, "fill");
         Ok(())
     }
 }
