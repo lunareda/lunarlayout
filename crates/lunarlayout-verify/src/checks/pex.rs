@@ -62,19 +62,9 @@ pub fn run_pex(
         ("", "")
     };
     // Flat, because the capacitance between a wire and the inside of a cell it crosses belongs to neither.
-    // Not the parts a PDK marks `device primitive`, such as SKY130's metal capacitors: Magic knows them by
-    // their cell only, and flattened they are loose wires. Where the layout places one, every other cell is
-    // marked to be flattened instead (in memory; nothing is saved).
-    // Magic keeps a cell that others of the file use, so those go first, or the flat copy cannot have its name.
+    let flat = magic::flatten_steps(&word);
     let steps = format!(
-        "{load}set fs_keep \"\"\n\
-         foreach c [cellname list allcells] {{ if {{$c ne {word} && [cellname property $c device] eq \"primitive\"}} {{ set fs_keep -doproperty }} }}\n\
-         if {{$fs_keep ne \"\"}} {{ foreach c [cellname list allcells] {{ if {{$c ne \"(UNNAMED)\" && [cellname property $c device] ne \"primitive\"}} {{ cellname property $c flatten true }} }} }}\n\
-         flatten {{*}}$fs_keep fs_flat\nload fs_flat\n\
-         proc fs_drop {{cell}} {{\n\
-         foreach parent [cellname list parents $cell] {{ fs_drop $parent }}\n\
-         if {{[lsearch -exact [cellname list allcells] $cell] >= 0}} {{ cellname delete $cell }}\n}}\n\
-         fs_drop {word}\ncellname rename fs_flat {word}\n\
+        "{load}{flat}\
          select top cell\nfile mkdir ext\nextract path ./ext\n{}extract all\n\
          ext2spice lvs\next2spice cthresh 0\n{}ext2spice subcircuit top on\n\
          ext2spice -p ./ext -o layout.spice\n",

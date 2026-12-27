@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use lunarlayout::circuit::spice;
 
-use crate::files::LayoutSource;
+use crate::files::{LayoutFormat, LayoutSource};
 use crate::host::{Tool, ToolHost, ToolRequest};
 use crate::netgen::{self, Difference, Verdict};
 use crate::{Pdk, VerifyError, magic};
@@ -386,9 +386,19 @@ fn extract(
     timeout_ms: u64,
 ) -> Result<Extracted, VerifyError> {
     let load = magic::load_steps(source, pdk, cell, false)?;
+    // From GDSII, flat: with the cells without text merged while reading, a cell left below the top can lose
+    // the connection to its substrate, and the layout then differs where it is right.
+    let flat = if source.format == LayoutFormat::Gds {
+        format!(
+            "{}select top cell\n",
+            magic::flatten_steps(&magic::tcl_word(cell)?)
+        )
+    } else {
+        String::new()
+    };
     // Without `extract path`, Magic writes next to the cells, which may be the PDK's own folder.
     let steps = format!(
-        "{load}file mkdir ext\nextract path ./ext\nextract all\n\
+        "{load}{flat}file mkdir ext\nextract path ./ext\nextract all\n\
          ext2spice lvs\next2spice subcircuit top on\next2spice -p ./ext -o layout.spice\n"
     );
     let out = magic::run(host, source, pdk, &steps, &["layout.spice"], timeout_ms)?;

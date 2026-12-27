@@ -58,6 +58,25 @@ fn merge_unlabelled(checked: &str) -> String {
     )
 }
 
+/// Steps that replace the loaded cell `checked` (a `tcl_word`) by a flat copy of it under the same name.
+///
+/// Not flattened: the parts a PDK marks `device primitive`, such as SKY130's metal capacitors. Magic knows
+/// them by their cell only, and flattened they are loose wires. Where the layout places one, every other
+/// cell is marked to be flattened instead (in memory; nothing is saved). Magic keeps a cell that others of
+/// the file use, so those are deleted first, or the flat copy cannot have its name.
+pub(crate) fn flatten_steps(checked: &str) -> String {
+    format!(
+        "set fs_keep \"\"\n\
+         foreach c [cellname list allcells] {{ if {{$c ne {checked} && [cellname property $c device] eq \"primitive\"}} {{ set fs_keep -doproperty }} }}\n\
+         if {{$fs_keep ne \"\"}} {{ foreach c [cellname list allcells] {{ if {{$c ne \"(UNNAMED)\" && [cellname property $c device] ne \"primitive\"}} {{ cellname property $c flatten true }} }} }}\n\
+         flatten {{*}}$fs_keep fs_flat\nload fs_flat\n\
+         proc fs_drop {{cell}} {{\n\
+         foreach parent [cellname list parents $cell] {{ fs_drop $parent }}\n\
+         if {{[lsearch -exact [cellname list allcells] $cell] >= 0}} {{ cellname delete $cell }}\n}}\n\
+         fs_drop {checked}\ncellname rename fs_flat {checked}\n"
+    )
+}
+
 /// Steps that load `cell` and stop with an error when anything is off.
 pub(crate) fn load_steps(
     source: &LayoutSource,
