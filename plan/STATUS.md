@@ -12,7 +12,8 @@ On 2026-12-26 FerroLayout became LunarLayout, FerroSchem LunarSchem, FerroSignal
     merges in every GDSII cell and checks a cell that comes out empty again as it is.
   - Extraction and LVS from GDSII dropped transistors whose contacts are in cells of their own (SKY130 high
     voltage: 112 of 138 kept on `gpio_odrvrv2`). Cells without text are now merged into their parents while read.
-    LVS from GDSII is flat since: hierarchical, a sub-cell could then lose its substrate connection.
+    LVS from GDSII compares cell by cell and, on a mismatch, flat: cell by cell a sub-cell can then lose its
+    substrate connection, and flat the shared shapes of mirrored memory cells count once. A match either way counts.
   - *Checked:* on macOS with SKY130, by hand and in `scripts/pdk-checks` of LunarSchem. *Not checked:* Linux, Windows.
     LunarSchem gets them with a new tag, needed before its release.
 - **LVS names the pins a layout lacks (2026-12-27):** when devices and nets are as many on both sides and Netgen fails

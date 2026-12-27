@@ -186,12 +186,41 @@ pub fn run_lvs(
     schematic: SchematicNetlist<'_>,
     options: &LvsOptions,
 ) -> Result<LvsReport, VerifyError> {
+    let report = compare(host, source, pdk, cell, &schematic, options, false)?;
+    if source.format != LayoutFormat::Gds || report.status != LvsStatus::Mismatch {
+        return Ok(report);
+    }
+    // From GDSII, with the cells without text merged while reading, a cell left below the top can lose the
+    // connection to its substrate, and a right layout then differs. Flat, it does not; but flat only is no
+    // better: the shared shapes of mirrored memory cells then count once. So a match either way is one.
+    let mut flat = match compare(host, source, pdk, cell, &schematic, options, true) {
+        Ok(flat) if flat.status == LvsStatus::Match => flat,
+        _ => return Ok(report),
+    };
+    flat.duration_ms += report.duration_ms;
+    flat.notes.push(
+        "matched with the layout flattened; as drawn, cell by cell, Netgen found differences"
+            .to_owned(),
+    );
+    Ok(flat)
+}
+
+/// One extraction of the layout, flat or cell by cell, and its comparison.
+fn compare(
+    host: &dyn ToolHost,
+    source: &LayoutSource,
+    pdk: &Pdk,
+    cell: &str,
+    schematic: &SchematicNetlist<'_>,
+    options: &LvsOptions,
+    flat: bool,
+) -> Result<LvsReport, VerifyError> {
     let setup = pdk.netgen_setup.clone().ok_or_else(|| {
         VerifyError::Invalid(format!("PDK `{}` has no Netgen set-up file", pdk.name))
     })?;
     let setup_text = read_text(host, &setup)?;
 
-    let mut report = LvsReport::new(Tool::Netgen, cell, &schematic);
+    let mut report = LvsReport::new(Tool::Netgen, cell, schematic);
     let mut spice = schematic.checked()?;
     for file in &options.includes {
         append(&mut spice, &read_text(host, file)?)?;
@@ -202,7 +231,7 @@ pub fn run_lvs(
     // With all cells in it: one from another file can need a global net too.
     spice = globals::as_pins(&spice, schematic.cell);
 
-    let extracted = extract(host, source, pdk, cell, options.timeout_ms)?;
+    let extracted = extract(host, source, pdk, cell, flat, options.timeout_ms)?;
     report.duration_ms = extracted.duration_ms;
     report.log = extracted.log;
     report.notes.extend(extracted.notes);
@@ -264,8 +293,8 @@ pub fn run_lvs(
     if !report.problems.is_empty() && report.status == LvsStatus::Match {
         report.status = LvsStatus::Incomplete;
     }
-    report.explain_pins(&schematic);
-    report.explain_nets_kept_apart(&schematic);
+    report.explain_pins(schematic);
+    report.explain_nets_kept_apart(schematic);
     Ok(report)
 }
 
@@ -383,12 +412,11 @@ fn extract(
     source: &LayoutSource,
     pdk: &Pdk,
     cell: &str,
+    flat: bool,
     timeout_ms: u64,
 ) -> Result<Extracted, VerifyError> {
     let load = magic::load_steps(source, pdk, cell, false)?;
-    // From GDSII, flat: with the cells without text merged while reading, a cell left below the top can lose
-    // the connection to its substrate, and the layout then differs where it is right.
-    let flat = if source.format == LayoutFormat::Gds {
+    let flat = if flat {
         format!(
             "{}select top cell\n",
             magic::flatten_steps(&magic::tcl_word(cell)?)
