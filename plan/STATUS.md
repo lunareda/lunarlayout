@@ -3,6 +3,10 @@
 On 2026-12-26 FerroLayout became LunarLayout, FerroSchem LunarSchem, FerroSignal LunarWave and FerroMicro LunarEDA; the repository is `lunareda/lunarlayout`.
 
 ## Active focus
+- **Labels that read on any background (2026-12-27):** the names on wells and other dark layers (SKY130 `VPB`, `VNB`)
+  were almost the background's colour. A label keeps its layer's colour, made lighter or darker as far as reading it
+  takes, on a more solid box. *Checked:* tests, clippy, and on screen in LunarSchem's desktop app on Linux.
+  *Not checked:* macOS, Windows, a browser. LunarSchem gets it with a new tag.
 - **Five faults in Magic checks, found by comparing with the tools run directly (2026-12-27):**
   - Extraction flattened the parts a PDK marks `device primitive` (SKY130 metal capacitors) into loose wires, so
     they were missing from the netlist. They are now kept.
