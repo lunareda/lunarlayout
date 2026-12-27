@@ -1,71 +1,121 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<div align="center">
+
+<img src=".github/readme/logo.svg" width="112" alt="">
+
 # LunarLayout
 
-A fast, pure-Rust IC layout viewer and editor. It reads GDSII (`.gds`, `.gds.gz`), LEF and DEF
-(`.lef`, `.def`), Magic (`.mag`), KLayout layer properties (`.lyp`), and KLayout marker databases (`.lyrdb`), and writes GDSII
-without losing anything it read.
+**An IC layout editor for open-source silicon.**
 
-Part of the LunarEDA suite alongside LunarSchem and LunarWave.
+Draw a chip layout with the rules of an open PDK, compare it with its schematic, and check it with DRC, LVS and extraction.<br>
+A desktop app, a command line and a set of Rust crates.
 
-## Workspace layout
-- `crates/lunarlayout` — core layout model, bounded readers, GDSII writer, cell hierarchy, display list,
-  spatial index / hit-testing / snapping, live DRC, the circuit drawn in a cell and its match with a
-  netlist, and headless SVG/PNG export (`wasm32`-clean).
-- `crates/lunarlayout-engine` — editing: one command registry with selection, undo and batches, for
-  the canvas, scripts and agents alike (`wasm32`-clean).
-- `crates/lunarlayout-verify` — DRC, LVS and extraction through Magic, KLayout and Netgen with the PDKs' own
-  rules (all but the runner is `wasm32`-clean).
-- `crates/lunarlayout-egui` — reusable `egui` layout canvas widget with drawing tools, KLayout stipple fills,
-  adaptive micrometre grid, scale bar, box-zoom, interactive distance rulers, shape inspector,
-  searchable layer panel, and cell hierarchy browser (`wasm32`-clean).
-- `apps/lunarlayout` — standalone desktop editor and headless CLI (`inspect` / `render` / `exec` / `drc` / `lvs` / `pex`).
-- `xtask` — workspace maintenance checks (`layers`, `brand-check`, `ui-components`, `headers`).
+[![Checks](https://github.com/lunareda/lunarlayout/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/lunareda/lunarlayout/actions/workflows/check.yml)
+[![Version](https://img.shields.io/github/v/tag/lunareda/lunarlayout?label=version&color=d3869b)](https://github.com/lunareda/lunarlayout/tags)
+[![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-fabd2f)](LICENSE)
 
-## Quick start
-```bash
-# Launch the desktop app
-cargo run --release --bin lunarlayout -- path/to/chip.gds
+[Guide](docs/guide.md) ·
+[LunarSchem](https://github.com/lunareda/lunarschem) ·
+[Report a problem](https://github.com/lunareda/lunarlayout/issues)
 
-# Headless inspection (JSON summary)
-cargo run --release --bin lunarlayout -- inspect path/to/chip.gds
+<img src=".github/readme/editor.webp" width="960" alt="A logic gate's schematic on the left and its layout in the LunarLayout editor on the right: a transistor is marked in both, and a thin line shows the wire still to draw">
 
-# Headless render to SVG or PNG
-cargo run --release --bin lunarlayout -- render path/to/chip.gds -o chip.svg
+<sub>LunarLayout inside LunarSchem, with the schematic beside the layout</sub>
 
-# Headless editing: a JSON list of commands, done as a whole or not at all
-echo '[{"id":"layout.cell.add","params":{"name":"top"}},
-  {"id":"layout.shape.add","params":{"layer":"68/20","rect":[0,0,1,0.5]}}]' > edits.json
-cargo run --release --bin lunarlayout -- exec --commands edits.json -o new.gds
+</div>
 
-# An inverter with the wires and vias of sky130A
-cargo run --release --bin lunarlayout -- exec --pdk sky130A \
-  --commands examples/inverter-sky130A.json -o inverter.gds
+LunarLayout is the layout editor inside [LunarSchem](https://github.com/lunareda/lunarschem), and it also works on its own.
 
-# An inverter from its netlist: its transistors drawn with their sizes and placed, then wired
-klayout -b -r scripts/inverter.rb -rd pdk=sky130A -rd netlist=inverter > place.json
-cargo run --release --bin lunarlayout -- exec --pdk sky130A --commands place.json -o placed.gds
+<div align="center">
+<img src=".github/readme/app.webp" width="720" alt="The LunarLayout app with a chip open: a block of standard cells with a small output stage below it, the drawing tools at the top and the layer list at the right"><br>
+<sub>The app of its own, with a finished SKY130 chip from the examples</sub>
+</div>
 
-# The main width, spacing, area and enclosure rules, as the app checks them while one draws
-echo '[{"id":"layout.check"}]' > check.json
-cargo run --release --bin lunarlayout -- exec inverter.gds --commands check.json
+## What it does
 
-# Checks with the PDK's own rules; Magic, KLayout and Netgen must be installed, and $PDK_ROOT set
-cargo run --release --bin lunarlayout -- drc inverter.gds
-cargo run --release --bin lunarlayout -- lvs inverter.gds inverter.spice
-cargo run --release --bin lunarlayout -- pex inverter.gds -o extracted.spice
+- **Draws with the PDK's rules.** Wires, vias, transistors, resistors and capacitors follow SKY130, GF180MCU or
+  IHP SG13G2, which are built in. Live DRC marks width, spacing, area and enclosure errors while you draw.
+- **Works from the schematic.** Place the devices of a netlist with their sizes, see which nets still need a wire, and
+  spot shorts as they happen. In LunarSchem, pick a transistor in the schematic and it is marked in the layout.
+- **Runs the full checks.** DRC with Magic or KLayout, LVS with Magic and Netgen or with KLayout, and parasitic extraction
+  with Magic, all with the PDK's own rules.
+- **Saves without loss.** What it does not understand in a GDSII file is kept and written back.
+- **Scripts well.** Every edit is a command, so the command line, scripts and agents can do what the mouse does, and undo it.
+
+| Format | Read | Write |
+| :--- | :---: | :---: |
+| GDSII (`.gds`, `.gds.gz`) | yes | yes |
+| Magic (`.mag`), LEF, DEF | yes | |
+| KLayout layer colours (`.lyp`) and marker databases (`.lyrdb`) | yes | |
+
+## Get it
+
+LunarLayout is built into every [LunarSchem download](https://github.com/lunareda/lunarschem/releases/latest). The app of
+its own is built from source, with [Rust](https://rustup.rs) 1.89 or newer.
+
+```sh
+cargo install --git https://github.com/lunareda/lunarlayout lunarlayout-app
 ```
 
-How to draw, wire and check a layout: [`docs/guide.md`](docs/guide.md). Plans: [`plan/editor-plan.md`](plan/editor-plan.md).
+## Use it
 
-## Where it is going
-LunarLayout started as a fast read-only viewer and is now a layout editor for open silicon. Goals:
-- Streaming load of large GDSII and OASIS files.
-- GPU-accelerated navigation on desktop and in the browser.
-- Layout and schematic as one with [LunarSchem](https://github.com/lunareda/lunarschem): a net or device
-  picked in one is shown in the other (done), and wires that follow the schematic (to come).
-- One command engine for people, scripts and agents, as in LunarSchem.
+```sh
+lunarlayout chip.gds                        # open it in the window
+lunarlayout inspect chip.gds                # a JSON summary: cells, layers, sizes
+lunarlayout render chip.gds -o chip.svg     # or .png
+```
 
-Inspired by the open-source pioneers of physical design: Magic (interactive, continuous DRC and
-direct layout editing) and KLayout (fast, precise stream handling).
+Draw from a script: a JSON list of commands is done as a whole, or not at all.
 
-## License
-GPL-3.0-or-later. See `LICENSE`, `NOTICE`, and `TRADEMARK.md`.
+```sh
+echo '[{"id":"layout.cell.add","params":{"name":"top"}},
+  {"id":"layout.shape.add","params":{"layer":"68/20","rect":[0,0,1,0.5]}}]' > edits.json
+lunarlayout exec --commands edits.json -o new.gds
+```
+
+An inverter in SKY130, drawn from [`examples/`](examples) and checked with the PDK's rules. The checks need Magic and Netgen,
+and `$PDK_ROOT` set to the folder of your PDKs:
+
+```sh
+lunarlayout exec --pdk sky130A --commands examples/inverter-sky130A.json -o inverter.gds
+cat > inverter.spice <<'EOF'
+.subckt inverter A Y VPWR VGND
+X1 Y A VPWR VPWR sky130_fd_pr__pfet_01v8 w=1 l=0.15
+X2 Y A VGND VGND sky130_fd_pr__nfet_01v8 w=0.65 l=0.15
+.ends
+EOF
+lunarlayout drc inverter.gds --tool magic           # without --tool, KLayout does it
+lunarlayout lvs inverter.gds inverter.spice
+lunarlayout pex inverter.gds -o extracted.spice     # the netlist with its parasitic capacitors
+```
+
+The [guide](docs/guide.md) shows how to draw, wire and check a layout in the window, with all the tools and keys.
+
+## The code
+
+| Crate | What it holds |
+| :--- | :--- |
+| [`lunarlayout`](crates/lunarlayout) | The layout model, readers and the GDSII writer, live DRC, the match with a netlist, SVG and PNG export |
+| [`lunarlayout-engine`](crates/lunarlayout-engine) | Editing: one set of commands with selection, undo and batches |
+| [`lunarlayout-verify`](crates/lunarlayout-verify) | DRC, LVS and extraction through Magic, KLayout and Netgen |
+| [`lunarlayout-egui`](crates/lunarlayout-egui) | The layout canvas and its tools as an egui widget |
+
+## What comes next
+
+Faster loading of very large GDSII files, OASIS files, and wires that follow the schematic.
+[`plan/STATUS.md`](plan/STATUS.md) says where the work stands.
+
+## Contributing
+
+Bug reports and fixes are welcome. [`AGENTS.md`](AGENTS.md) holds the rules of the code, for people and agents alike, and the
+checks that every change passes.
+
+## Licence
+
+LunarLayout is free software under [GPL-3.0-or-later](LICENSE); see [`NOTICE`](NOTICE) and [`ATTRIBUTION.md`](ATTRIBUTION.md).
+Its interactive rule checks and stream handling learn from Magic and KLayout. The LunarEDA names and logos follow the
+[trademark policy](TRADEMARK.md).
+
+<div align="center"><br><sub>Part of <a href="https://github.com/lunareda">LunarEDA</a>:
+<a href="https://github.com/lunareda/lunarschem">LunarSchem</a> · <a href="https://github.com/lunareda/lunarwave">LunarWave</a> ·
+<b>LunarLayout</b></sub></div>

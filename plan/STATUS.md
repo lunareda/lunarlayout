@@ -12,6 +12,10 @@ names them. Checked: crate tests, the full PDK suite of LunarSchem (36 of 36). N
   interrupted run (seen: a Netgen 12 hours old holding 21 GB). On macOS and Linux a shell now waits on a pipe from
   the app and kills the tool's group when it closes (`tools/group.rs`); Windows already did with its job.
   *Checked:* macOS, terminate, Ctrl-C and forced kill of the command line. *Not checked:* Linux, quitting the desktop app.
+- **Version 0.5.2, labels that read on any background (2026-12-27):** the names on wells and other dark layers (SKY130 `VPB`, `VNB`)
+  were almost the background's colour. A label keeps its layer's colour, made lighter or darker as far as reading it
+  takes, on a more solid box. *Checked:* tests, clippy, and on screen in LunarSchem's desktop app on Linux.
+  *Not checked:* macOS, Windows, a browser. LunarSchem needs tag `v0.5.2`.
 - **Five faults in Magic checks, found by comparing with the tools run directly (2026-12-27):**
   - Extraction flattened the parts a PDK marks `device primitive` (SKY130 metal capacitors) into loose wires, so
     they were missing from the netlist. They are now kept.
@@ -30,7 +34,7 @@ names them. Checked: crate tests, the full PDK suite of LunarSchem (36 of 36). N
   LunarSchem gets it with a new tag.
 The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-plan.md),
 [ADR 0001](./adr/0001-layout-editor.md). All slices are done, and so are the ten features of its second part, tagged
-`v0.4.0`. The newest tag is `v0.4.7`; the next is `v0.5.0`.
+`v0.4.0`. The newest tag is `v0.5.2`.
 
 ## Version 0.5.0: the name is LunarLayout (2026-12-26)
 - The repository, the crates, the program, the names on screen and the icon changed; nothing else did.
