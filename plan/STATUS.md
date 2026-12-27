@@ -12,6 +12,14 @@ names them. Checked: crate tests, the full PDK suite of LunarSchem (36 of 36). N
   interrupted run (seen: a Netgen 12 hours old holding 21 GB). On macOS and Linux a shell now waits on a pipe from
   the app and kills the tool's group when it closes (`tools/group.rs`); Windows already did with its job.
   *Checked:* macOS, terminate, Ctrl-C and forced kill of the command line. *Not checked:* Linux, quitting the desktop app.
+- **Every command and option of the program tested (2026-12-27):** 70 scripted runs on Linux with Magic, Netgen, KLayout and
+  SKY130, and the window's own options by hand.
+  - `lvs` without `--cell` took the first circuit of the netlist, which after place and route is a standard cell. It now
+    compares the block, when the netlist has a circuit of its name.
+  - An option without its value, and a `--width` or `--height` that is no number, were ignored; they are errors now, and so is
+    a picture that is neither `.svg` nor `.png`.
+  - `--version`, `help` and `<command> --help` exist. A mistyped command is an error, where it opened a window.
+  - *Not checked:* macOS, Windows, GF180MCU and IHP rules.
 - **Version 0.5.2, labels that read on any background (2026-12-27):** the names on wells and other dark layers (SKY130 `VPB`, `VNB`)
   were almost the background's colour. A label keeps its layer's colour, made lighter or darker as far as reading it
   takes, on a more solid box. *Checked:* tests, clippy, and on screen in LunarSchem's desktop app on Linux.

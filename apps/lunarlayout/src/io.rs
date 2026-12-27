@@ -170,6 +170,17 @@ pub fn render_file(
     width: u32,
     height: u32,
 ) -> Result<(), AppError> {
+    let ext = output
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if !matches!(ext.as_str(), "svg" | "png") {
+        return Err(AppError::Usage(format!(
+            "{}: a picture is saved as .svg or .png",
+            output.display()
+        )));
+    }
     let editor = Editor::new(load_layout_file(input, "")?, cell_override)?;
     let layout = editor.layout();
     let styles = match lyp_path {
@@ -189,11 +200,6 @@ pub fn render_file(
         styles,
         markers: Vec::new(),
     };
-    let ext = output
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(str::to_ascii_lowercase)
-        .unwrap_or_default();
     if ext == "png" {
         let png = render_png(layout, &list, &opts)?;
         fs::write(output, png).map_err(|source| AppError::Io {
@@ -235,6 +241,7 @@ mod tests {
         assert!(render_file(&mag, &svg, None, None, 400, 300).is_ok());
         let svg_text = fs::read_to_string(&svg).unwrap_or_default();
         assert!(svg_text.starts_with("<svg"));
+        assert!(render_file(&mag, &dir.join("inv.jpg"), None, None, 400, 300).is_err());
 
         // Edit, save over the file, and find the edit in it. A failing script leaves the file alone.
         let gds = dir.join("new.gds");
