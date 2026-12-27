@@ -122,9 +122,11 @@ impl Checks {
                     ui.label("Schematic");
                     netlist_button(ui, &mut settings.netlist);
                 });
+                second_reading(ui, &mut settings.check_connections);
             }
             Check::Extraction => {
                 ui.checkbox(&mut settings.resistance, "Resistance of the wires too");
+                second_reading(ui, &mut settings.check_connections);
             }
         }
         ui.collapsing("Settings", |ui| {
@@ -440,4 +442,9 @@ fn stale(ui: &mut Ui, of: State, now: State) {
         let text = "The layout has changed since. Run it again.";
         wrapped(ui, RichText::new(text).color(warning));
     }
+}
+
+fn second_reading(ui: &mut Ui, check: &mut bool) {
+    ui.checkbox(check, "Check GDSII connections")
+        .on_hover_text("Reads the file a second time and warns when the nets differ. Slower.");
 }

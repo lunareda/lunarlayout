@@ -41,6 +41,8 @@ pub struct PexOptions {
     pub timeout_ms: u64,
     /// Wire resistance as well as capacitance. Slower, and only for nets where it matters.
     pub resistance: bool,
+    /// Read a GDSII layout once only, leaving out the second reading that checks its connections.
+    pub single_reading: bool,
 }
 
 /// Extract the devices and wires of `cell` into one flat subcircuit.
@@ -89,8 +91,100 @@ pub fn run_pex(
         .problems
         .extend(magic::missing_shapes(host, source, pdk));
     let mut report = report(found, cell, options.resistance);
+    if source.format == LayoutFormat::Gds && report.complete && !options.single_reading {
+        let netlist = report.netlist.clone();
+        report.notes.extend(second_look(
+            host,
+            source,
+            pdk,
+            cell,
+            &netlist,
+            options.timeout_ms,
+        ));
+    }
     report.note_labels_without_pin(&out.text(magic::RESULT).unwrap_or_default());
     Ok(report)
+}
+
+/// The netlist of `cell` alone, flat, as a GDSII file is read `merged` or as for every check.
+pub(crate) fn connections_netlist(
+    host: &dyn ToolHost,
+    source: &LayoutSource,
+    pdk: &Pdk,
+    cell: &str,
+    merged: bool,
+    timeout_ms: u64,
+) -> Result<String, VerifyError> {
+    let load = if merged {
+        magic::merged_load_steps(source, pdk, cell)?
+    } else {
+        magic::load_steps(source, pdk, cell, false)?
+    };
+    let flat = magic::flatten_steps(&magic::tcl_word(cell)?);
+    let steps = format!(
+        "{load}{flat}select top cell\nfile mkdir ext\nextract path ./ext\nextract all\n\
+         ext2spice lvs\next2spice subcircuit top on\next2spice -p ./ext -o layout.spice\n"
+    );
+    let out = magic::run(host, source, pdk, &steps, &["layout.spice"], timeout_ms)?;
+    let found = extracted(&out, cell);
+    if let Some(problem) = found.problems.first() {
+        return Err(VerifyError::Invalid(problem.clone()));
+    }
+    Ok(found.netlist)
+}
+
+/// Magic makes its layers from one cell at a time, so a contact or transistor whose shapes lie in
+/// different cells can be read wrongly, shorting nets or leaving them open. Read the layout once more
+/// with all its cells merged and say so when the transistors are then connected otherwise.
+pub(crate) fn second_look(
+    host: &dyn ToolHost,
+    source: &LayoutSource,
+    pdk: &Pdk,
+    cell: &str,
+    netlist: &str,
+    timeout_ms: u64,
+) -> Option<String> {
+    let again = match connections_netlist(host, source, pdk, cell, true, timeout_ms) {
+        Ok(again) => again,
+        Err(e) => {
+            return Some(format!(
+                "the connections could not be checked a second time: {e}"
+            ));
+        }
+    };
+    differing_connections(netlist, &again)
+}
+
+fn differing_connections(netlist: &str, merged: &str) -> Option<String> {
+    let (as_read, again) = (transistor_nets(netlist), transistor_nets(merged));
+    (as_read != again).then(|| {
+        format!(
+            "check the connections: the transistors are on {as_read} nets as read, and on {again} with \
+             all cells merged and their labels left out. Either nets are joined only by sharing a label, \
+             or Magic, which reads one cell at a time, shorted or opened a net where the shapes of a \
+             contact or transistor lie in different cells"
+        )
+    })
+}
+
+/// How many nets the gates, sources and drains of the transistors are on.
+fn transistor_nets(netlist: &str) -> usize {
+    cards(netlist)
+        .iter()
+        .filter(|card| card.starts_with(['X', 'x', 'M', 'm']))
+        .filter_map(|card| {
+            let words: Vec<&str> = card
+                .split_whitespace()
+                .take_while(|w| !w.contains('='))
+                .collect();
+            let model = words.get(5)?.to_ascii_lowercase();
+            let is_mos = words.len() == 6 && (model.contains("fet") || model.contains("mos"));
+            is_mos.then(|| words.get(1..4).map(<[&str]>::to_vec))?
+        })
+        .flatten()
+        .map(str::to_owned)
+        .collect::<BTreeSet<String>>()
+        .len()
 }
 
 impl PexReport {

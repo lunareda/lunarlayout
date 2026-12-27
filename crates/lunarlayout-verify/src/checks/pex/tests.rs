@@ -122,3 +122,15 @@ fn a_labelled_net_that_is_no_pin_is_named() {
     assert_eq!(pex.notes.len(), 1, "{:?}", pex.notes);
     assert!(pex.notes[0].contains("`Y.t0`") && !pex.notes[0].contains("`A`"));
 }
+
+#[test]
+fn transistors_connected_otherwise_on_a_second_look_are_said() {
+    let shorted = ".subckt c a\nX0 a a b w nfet w=1\nX1 a c a w pfet w=1\n.ends\n";
+    let apart = ".subckt c a\nX0 a a b w nfet w=1\nX1 d c a w pfet w=1\n.ends\n";
+    assert!(differing_connections(shorted, shorted).is_none());
+    let said = differing_connections(shorted, apart).unwrap_or_default();
+    assert!(
+        said.contains("on 3 nets") && said.contains("on 4 with"),
+        "{said}"
+    );
+}

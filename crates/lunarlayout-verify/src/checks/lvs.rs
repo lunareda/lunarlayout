@@ -78,6 +78,8 @@ pub struct LvsOptions {
     pub black_boxes: Vec<String>,
     /// Extra variables for a KLayout deck, over our defaults.
     pub deck_options: BTreeMap<String, String>,
+    /// Read a GDSII layout once only, leaving out the second reading that checks its connections.
+    pub single_reading: bool,
 }
 
 /// The schematic's side.
@@ -215,6 +217,7 @@ pub fn run_lvs(
              netlist extracted from this file lacks the others",
         ));
     }
+    let mut report = report;
     let mut spent = report.duration_ms;
     for (reading, note) in retries {
         let Ok(mut again) = compare(host, source, pdk, cell, &schematic, options, reading) else {
@@ -226,6 +229,21 @@ pub fn run_lvs(
             again.notes.push(note.to_owned());
             return Ok(again);
         }
+    }
+    // A mismatch may be Magic's reading of the file and not the layout's.
+    let second = !options.single_reading && source.format == LayoutFormat::Gds;
+    let flat = second.then(|| {
+        crate::pex::connections_netlist(host, source, pdk, cell, false, options.timeout_ms)
+    });
+    if let Some(Ok(flat)) = flat {
+        report.notes.extend(crate::pex::second_look(
+            host,
+            source,
+            pdk,
+            cell,
+            &flat,
+            options.timeout_ms,
+        ));
     }
     Ok(report)
 }

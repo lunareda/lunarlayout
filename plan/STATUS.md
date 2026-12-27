@@ -8,6 +8,12 @@ that Magic made no pin of caused mismatches, now retried with every label as a p
 names them. Checked: crate tests, the full PDK suite of LunarSchem (36 of 36). Not in a release.
 
 ## Active focus
+- **Connections checked by a second reading of GDSII (2026-12-27):** Magic reads one cell at a time and can short
+  a net where the shapes of a contact or transistor lie in different cells (seen: IHP `sg13g2_GateDecode`, GF180 SRAM
+  `lcol4_512_3v512x8m81`). Extraction, and an LVS that does not match, now read the layout again with all cells merged
+  and say so when the transistor nets differ; the netlist is not changed. On by default, switched off in the app or
+  with `--no-connection-check`. A KLayout LVS that compared no devices is "not complete", not a mismatch.
+  *Checked:* tests, clippy, the PDK checks through LunarSchem. *Not checked:* the switch on screen in this app.
 - **A stopped app left its check tool running (2026-12-27):** the time limit ended it, but not a terminated or
   interrupted run (seen: a Netgen 12 hours old holding 21 GB). On macOS and Linux a shell now waits on a pipe from
   the app and kills the tool's group when it closes (`tools/group.rs`); Windows already did with its job.
