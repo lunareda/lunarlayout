@@ -38,6 +38,26 @@ pub(crate) fn tcl_word(text: &str) -> Result<String, VerifyError> {
     Ok(format!("{{{text}}}"))
 }
 
+/// Steps that have Magic merge every cell of `design.gds` without text into its parents, `checked` apart.
+///
+/// Magic makes its layers from the shapes of one cell at a time. A transistor whose contacts are in cells
+/// of their own, under a mark that only the parent has (SKY130's thick oxide), is then dropped from the
+/// netlist with no more than a mark in Magic's window. Cells with text stay: merged, the pin names of
+/// two instances would join their nets.
+fn merge_unlabelled(checked: &str) -> String {
+    format!(
+        "set fs_gds [open design.gds rb]\nset fs_plain [dict create]\nset fs_cell {{}}\n\
+         while {{[binary scan [read $fs_gds 4] Sucu fs_length fs_record] == 2 && $fs_length >= 4}} {{\n\
+         set fs_body [read $fs_gds [expr {{$fs_length - 4}}]]\n\
+         if {{$fs_record == 6}} {{ set fs_cell [string trimright $fs_body \\0]; dict set fs_plain $fs_cell 1 }}\n\
+         if {{$fs_record == 12}} {{ dict set fs_plain $fs_cell 0 }}\n}}\n\
+         close $fs_gds\n\
+         dict for {{fs_cell fs_is_plain}} $fs_plain {{\n\
+         if {{$fs_is_plain && $fs_cell ne {checked}}} {{\n\
+         gds flatglob [string map {{\\\\ \\\\\\\\ * \\\\* ? \\\\? \\[ \\\\\\[ \\] \\\\\\]}} $fs_cell]\n}}\n}}\n"
+    )
+}
+
 /// Steps that load `cell` and stop with an error when anything is off.
 pub(crate) fn load_steps(
     source: &LayoutSource,
@@ -63,7 +83,10 @@ pub(crate) fn load_steps(
         }
         LayoutFormat::Lef | LayoutFormat::Def => String::new(),
         // A file may hold a cell before the cells inside it. Magic reads it so too, but calls it an error.
-        LayoutFormat::Gds => format!("{keep}gds ordering on\ngds read design.gds"),
+        LayoutFormat::Gds => {
+            let merge = merge_unlabelled(&word);
+            format!("{keep}{merge}gds ordering on\ngds read design.gds")
+        }
         // A check writes no cell. Magic would still lock each file, and another run of it (or an open Magic)
         // would then get the cell read-only, where the marks that extraction sets are refused.
         LayoutFormat::Mag => "locking disable\npath search \"./design [path search]\"".to_owned(),
