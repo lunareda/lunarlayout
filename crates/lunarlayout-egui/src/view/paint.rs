@@ -20,10 +20,48 @@ use crate::tess::Tessellated;
 /// Contacts smaller than this many pixels get no cross: it would only be a blot.
 const MIN_CROSS_PX: f32 = 7.0;
 
+/// How solid the box behind a label is.
+const LABEL_BOX_ALPHA: f32 = 0.92;
+
 fn faded([r, g, b]: [u8; 3], alpha: u8, weight: f32) -> Color32 {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 0..=255 by the clamp
     let a = (f32::from(alpha) * weight.clamp(0.0, 1.0)).round() as u8;
     Color32::from_rgba_unmultiplied(r, g, b, a)
+}
+
+/// How bright a colour looks, from 0 to 1 (the relative luminance of the contrast rules for text).
+fn luminance([r, g, b]: [u8; 3]) -> f32 {
+    let linear = |c: u8| {
+        let c = f32::from(c) / 255.0;
+        if c <= 0.040_45 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+}
+
+/// `color` as text on `background`: the layer's own colour, made lighter or darker as far as it
+/// takes to read it. A PDK draws its wells in dark colours, which are the background's here.
+fn readable(color: [u8; 3], background: Color32) -> [u8; 3] {
+    const CONTRAST: f32 = 4.5;
+    let ground = [background.r(), background.g(), background.b()];
+    let towards = if luminance(ground) < 0.18 { 255.0 } else { 0.0 };
+    // The layout shows through the label's box a little: at worst in the text's own direction.
+    let mix = |c: u8, share: f32| f32::from(c) + (towards - f32::from(c)) * share;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // between two u8
+    let mixed = |color: [u8; 3], share: f32| color.map(|c| mix(c, share).round() as u8);
+    let ground = luminance(mixed(ground, 1.0 - LABEL_BOX_ALPHA));
+    let mut best = color;
+    for step in 0..=10_u8 {
+        best = mixed(color, f32::from(step) / 10.0);
+        let (a, b) = (luminance(best), ground);
+        if (a.max(b) + 0.05) / (a.min(b) + 0.05) >= CONTRAST {
+            break;
+        }
+    }
+    best
 }
 
 impl LayoutView<'_> {
@@ -154,7 +192,7 @@ impl LayoutView<'_> {
             let galley = painter.layout_no_wrap(
                 label.text.clone(),
                 font.clone(),
-                faded(label.color, 255, w),
+                faded(readable(label.color, self.style.background), 255, w),
             );
             let size = galley.size();
             let r = Rect::from_center_size(pos, size).expand(2.0);
@@ -166,7 +204,11 @@ impl LayoutView<'_> {
             }) {
                 continue;
             }
-            painter.rect_filled(r, 3.0, self.style.background.gamma_multiply(0.8));
+            painter.rect_filled(
+                r,
+                3.0,
+                self.style.background.gamma_multiply(LABEL_BOX_ALPHA),
+            );
             painter.galley(r.min + egui::vec2(2.0, 2.0), galley, Color32::WHITE);
             placed.push((r, label.text.as_str()));
         }
@@ -216,6 +258,27 @@ impl LayoutView<'_> {
                 }
                 MarkerShape::Note(_) => {}
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_label_reads_on_any_background() {
+        let dark = Color32::from_rgb(20, 22, 26);
+        let bright = [240, 200, 60];
+        assert_eq!(readable(bright, dark), bright, "already easy to read");
+        for (color, ground) in [
+            ([0, 0, 90], dark),
+            ([30, 30, 30], dark),
+            (bright, Color32::WHITE),
+        ] {
+            let back = luminance([ground.r(), ground.g(), ground.b()]);
+            let text = luminance(readable(color, ground));
+            assert!((text.max(back) + 0.05) / (text.min(back) + 0.05) >= 4.5);
         }
     }
 }
