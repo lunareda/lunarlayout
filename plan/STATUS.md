@@ -8,6 +8,9 @@ that Magic made no pin of caused mismatches, now retried with every label as a p
 names them. Checked: crate tests, the full PDK suite of LunarSchem (36 of 36). Not in a release.
 
 ## Active focus
+- **Version 0.5.3, checks that agree with the tools (2026-12-28):** fixes found by checking every cell of the three
+  PDKs, and a warning when Magic reads the connections of a GDSII file differently with all cells merged.
+  *Checked:* the full checks here and every PDK cell on macOS. *Not checked:* Linux, Windows.
 - **Connections checked by a second reading of GDSII (2026-12-27):** Magic reads one cell at a time and can short
   a net where the shapes of a contact or transistor lie in different cells (seen: IHP `sg13g2_GateDecode`, GF180 SRAM
   `lcol4_512_3v512x8m81`). Extraction, and an LVS that does not match, now read the layout again with all cells merged
@@ -48,7 +51,7 @@ names them. Checked: crate tests, the full PDK suite of LunarSchem (36 of 36). N
   LunarSchem gets it with a new tag.
 The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-plan.md),
 [ADR 0001](./adr/0001-layout-editor.md). All slices are done, and so are the ten features of its second part, tagged
-`v0.4.0`. The newest tag is `v0.5.2`.
+`v0.4.0`. The newest tag is `v0.5.3`.
 
 ## Version 0.5.0: the name is LunarLayout (2026-12-26)
 - The repository, the crates, the program, the names on screen and the icon changed; nothing else did.

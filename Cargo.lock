@@ -1851,7 +1851,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lunarlayout"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "i_overlay",
  "miniz_oxide 0.8.9",
@@ -1862,7 +1862,7 @@ dependencies = [
 
 [[package]]
 name = "lunarlayout-app"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "eframe",
  "egui",
@@ -1879,7 +1879,7 @@ dependencies = [
 
 [[package]]
 name = "lunarlayout-egui"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "egui",
  "lunarlayout",
@@ -1890,7 +1890,7 @@ dependencies = [
 
 [[package]]
 name = "lunarlayout-engine"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "base64 0.22.1",
  "lunarlayout",
@@ -1900,7 +1900,7 @@ dependencies = [
 
 [[package]]
 name = "lunarlayout-verify"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "lunarlayout",
  "serde",
@@ -4348,7 +4348,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.5.2"
+version = "0.5.3"
 
 [[package]]
 name = "yoke"
