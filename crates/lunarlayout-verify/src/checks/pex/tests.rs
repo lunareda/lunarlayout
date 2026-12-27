@@ -100,3 +100,25 @@ fn a_cell_named_with_a_digit_is_found_under_the_name_magic_gives_it() {
         written
     );
 }
+
+#[test]
+fn a_drawn_resistor_without_a_model_is_a_device() {
+    let found = Extracted {
+        netlist: ".subckt res\nR0 a b 0.022\n.ends\n".to_owned(),
+        problems: Vec::new(),
+        notes: Vec::new(),
+        duration_ms: 0,
+        log: String::new(),
+    };
+    let pex = report(found, "res", false);
+    assert_eq!((pex.devices, pex.resistors, pex.complete), (1, 0, true));
+}
+
+#[test]
+fn a_labelled_net_that_is_no_pin_is_named() {
+    let mut pex = pex();
+    // `A` and `Y` are pins, `I7` is a label on no net.
+    pex.note_labels_without_pin("label\tA\nlabel\tY.t0\nlabel\tI7\ndone\n");
+    assert_eq!(pex.notes.len(), 1, "{:?}", pex.notes);
+    assert!(pex.notes[0].contains("`Y.t0`") && !pex.notes[0].contains("`A`"));
+}

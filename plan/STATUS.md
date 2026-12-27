@@ -2,6 +2,11 @@
 
 On 2026-12-26 FerroLayout became LunarLayout, FerroSchem LunarSchem, FerroSignal LunarWave and FerroMicro LunarEDA; the repository is `lunareda/lunarlayout`.
 
+Four wrong or unhelpful check answers, found on the PDK libraries (2026-12-27): a resistor without a
+model was not counted as a device; a cell without parts read "mismatch"; from GDSII, labelled nets
+that Magic made no pin of caused mismatches, now retried with every label as a pin, and extraction
+names them. Checked: crate tests, the full PDK suite of LunarSchem (36 of 36). Not in a release.
+
 ## Active focus
 - **A stopped app left its check tool running (2026-12-27):** the time limit ended it, but not a terminated or
   interrupted run (seen: a Netgen 12 hours old holding 21 GB). On macOS and Linux a shell now waits on a pipe from

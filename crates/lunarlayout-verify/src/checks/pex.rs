@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use lunarlayout::circuit::spice;
 
-use crate::files::LayoutSource;
+use crate::files::{LayoutFormat, LayoutSource};
 use crate::host::ToolHost;
 use crate::lvs::{Extracted, cards, extracted, nets_and_cell};
 use crate::{Pdk, VerifyError, magic};
@@ -63,8 +63,14 @@ pub fn run_pex(
     };
     // Flat, because the capacitance between a wire and the inside of a cell it crosses belongs to neither.
     let flat = magic::flatten_steps(&word);
+    // Magic does not make a pin of every label it reads from GDSII.
+    let labels = if source.format == LayoutFormat::Gds {
+        magic::LIST_LABELS
+    } else {
+        ""
+    };
     let steps = format!(
-        "{load}{flat}\
+        "{load}{labels}{flat}\
          select top cell\nfile mkdir ext\nextract path ./ext\n{}extract all\n\
          ext2spice lvs\next2spice cthresh 0\n{}ext2spice subcircuit top on\n\
          ext2spice -p ./ext -o layout.spice\n",
@@ -82,7 +88,39 @@ pub fn run_pex(
     found
         .problems
         .extend(magic::missing_shapes(host, source, pdk));
-    Ok(report(found, cell, options.resistance))
+    let mut report = report(found, cell, options.resistance);
+    report.note_labels_without_pin(&out.text(magic::RESULT).unwrap_or_default());
+    Ok(report)
+}
+
+impl PexReport {
+    /// Say which labelled nets of the netlist are not among its pins, so that nobody wires it up
+    /// without them. `result` holds a `label<tab>name` line for each label of the cell.
+    fn note_labels_without_pin(&mut self, result: &str) {
+        let cards = cards(&self.netlist);
+        let nets: BTreeSet<&str> = cards
+            .iter()
+            .filter(|card| !card.starts_with(['.', '*']))
+            .flat_map(|card| card.split_whitespace().skip(1))
+            .collect();
+        let missing: BTreeSet<&str> = result
+            .lines()
+            .filter_map(|line| line.strip_prefix("label\t"))
+            .filter(|name| nets.contains(name) && !self.ports.iter().any(|p| p == name))
+            .collect();
+        if missing.is_empty() {
+            return;
+        }
+        let more = match missing.len().saturating_sub(8) {
+            0 => String::new(),
+            n => format!(" and {n} more"),
+        };
+        let names = missing.into_iter().take(8).collect::<Vec<_>>().join("`, `");
+        self.notes.push(format!(
+            "labelled in the layout but not pins of this netlist: `{names}`{more}. Wire them yourself, or \
+             check that their labels are meant to be pins"
+        ));
+    }
 }
 
 fn report(found: Extracted, cell: &str, resistance: bool) -> PexReport {
@@ -121,7 +159,8 @@ fn report(found: Extracted, cell: &str, resistance: bool) -> PexReport {
                 r.capacitors += 1;
                 r.total_capacitance_ff += farad * 1e15;
             }
-            (Some('r'), Some(_)) => r.resistors += 1,
+            // Without wire resistance such a line can only be drawn, like a metal resistor: a device.
+            (Some('r'), Some(_)) if resistance => r.resistors += 1,
             (Some('x' | 'm' | 'c' | 'r' | 'q' | 'd' | 'l'), _) => r.devices += 1,
             _ => {}
         }

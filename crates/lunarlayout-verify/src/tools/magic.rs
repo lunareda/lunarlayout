@@ -77,6 +77,10 @@ pub(crate) fn flatten_steps(checked: &str) -> String {
     )
 }
 
+/// Steps that write the text of every label of the loaded cell to the result, one `label` line each.
+pub(crate) const LIST_LABELS: &str = "select clear\nselect area labels\n\
+     foreach fs_label [setlabel text] { puts $fs_out \"label\\t$fs_label\" }\nselect top cell\n";
+
 /// Steps that load `cell` and stop with an error when anything is off.
 pub(crate) fn load_steps(
     source: &LayoutSource,
