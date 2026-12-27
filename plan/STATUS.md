@@ -3,6 +3,10 @@
 On 2026-12-26 FerroLayout became LunarLayout, FerroSchem LunarSchem, FerroSignal LunarWave and FerroMicro LunarEDA; the repository is `lunareda/lunarlayout`.
 
 ## Active focus
+- **A stopped app left its check tool running (2026-12-27):** the time limit ended it, but not a terminated or
+  interrupted run (seen: a Netgen 12 hours old holding 21 GB). On macOS and Linux a shell now waits on a pipe from
+  the app and kills the tool's group when it closes (`tools/group.rs`); Windows already did with its job.
+  *Checked:* macOS, terminate, Ctrl-C and forced kill of the command line. *Not checked:* Linux, quitting the desktop app.
 - **Five faults in Magic checks, found by comparing with the tools run directly (2026-12-27):**
   - Extraction flattened the parts a PDK marks `device primitive` (SKY130 metal capacitors) into loose wires, so
     they were missing from the netlist. They are now kept.
