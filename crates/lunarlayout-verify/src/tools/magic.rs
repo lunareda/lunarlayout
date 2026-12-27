@@ -48,17 +48,25 @@ pub(crate) fn load_steps(
     source.require_checkable()?;
     let word = tcl_word(cell)?;
     let tech = tcl_word(&pdk.tech)?;
+    // A PDK may have Magic merge the cells of some names into their parents (SKY130: `*_CDNS_*`). The cell
+    // that is checked has no parent and would be left empty, so its own pattern is switched off.
+    let keep = format!(
+        "foreach fs_p [gds flatglob] {{ if {{[string match $fs_p {word}]}} {{ gds flatglob none }} }}\n"
+    );
     let load = match source.format {
         LayoutFormat::Gds if flatten_small_cells => {
             // As the PDKs' own DRC scripts do: contacts in cells of their own only pass when merged
             // with their surroundings.
-            "gds flatglob *__example_*\ngds flatten true\ngds ordering on\ngds read design.gds"
-                .to_owned()
+            format!(
+                "gds flatglob *__example_*\n{keep}gds flatten true\ngds ordering on\ngds read design.gds"
+            )
         }
         LayoutFormat::Lef | LayoutFormat::Def => String::new(),
         // A file may hold a cell before the cells inside it. Magic reads it so too, but calls it an error.
-        LayoutFormat::Gds => "gds ordering on\ngds read design.gds".to_owned(),
-        LayoutFormat::Mag => "path search \"./design [path search]\"".to_owned(),
+        LayoutFormat::Gds => format!("{keep}gds ordering on\ngds read design.gds"),
+        // A check writes no cell. Magic would still lock each file, and another run of it (or an open Magic)
+        // would then get the cell read-only, where the marks that extraction sets are refused.
+        LayoutFormat::Mag => "locking disable\npath search \"./design [path search]\"".to_owned(),
     };
     let known = match source.format {
         LayoutFormat::Gds => format!(

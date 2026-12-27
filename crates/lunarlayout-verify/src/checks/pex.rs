@@ -62,9 +62,15 @@ pub fn run_pex(
         ("", "")
     };
     // Flat, because the capacitance between a wire and the inside of a cell it crosses belongs to neither.
+    // Not the parts a PDK marks `device primitive`, such as SKY130's metal capacitors: Magic knows them by
+    // their cell only, and flattened they are loose wires. Where the layout places one, every other cell is
+    // marked to be flattened instead (in memory; nothing is saved).
     // Magic keeps a cell that others of the file use, so those go first, or the flat copy cannot have its name.
     let steps = format!(
-        "{load}flatten fs_flat\nload fs_flat\n\
+        "{load}set fs_keep \"\"\n\
+         foreach c [cellname list allcells] {{ if {{$c ne {word} && [cellname property $c device] eq \"primitive\"}} {{ set fs_keep -doproperty }} }}\n\
+         if {{$fs_keep ne \"\"}} {{ foreach c [cellname list allcells] {{ if {{$c ne \"(UNNAMED)\" && [cellname property $c device] ne \"primitive\"}} {{ cellname property $c flatten true }} }} }}\n\
+         flatten {{*}}$fs_keep fs_flat\nload fs_flat\n\
          proc fs_drop {{cell}} {{\n\
          foreach parent [cellname list parents $cell] {{ fs_drop $parent }}\n\
          if {{[lsearch -exact [cellname list allcells] $cell] >= 0}} {{ cellname delete $cell }}\n}}\n\

@@ -75,3 +75,33 @@ fn klayout_reports_are_clean_only_when_rules_ran_on_the_right_cell() {
         assert_eq!(klayout_report("top", out).status, DrcStatus::Incomplete);
     }
 }
+
+#[test]
+fn the_checked_cell_is_not_merged_away_while_gdsii_is_read() {
+    let pdk = Pdk {
+        name: "p".to_owned(),
+        root: "/r".to_owned(),
+        tech: "p".to_owned(),
+        lambda_um: 0.005,
+        magic_rc: None,
+        netgen_setup: None,
+        klayout_drc: None,
+        klayout_lvs: None,
+        layer_properties: None,
+        mag_dirs: Vec::new(),
+        cell_netlists: Vec::new(),
+    };
+    let source = LayoutSource {
+        path: "a.gds".to_owned(),
+        dir: ".".to_owned(),
+        stem: "a".to_owned(),
+        format: LayoutFormat::Gds,
+        unsaved: None,
+    };
+    // SKY130 sets `gds flatglob *_CDNS_*`: a checked cell of that name came out empty.
+    for flatten in [false, true] {
+        let steps = magic::load_steps(&source, &pdk, "via_CDNS_1", flatten).unwrap_or_default();
+        let guard = steps.find("[string match $fs_p {via_CDNS_1}]");
+        assert!(guard.is_some() && guard < steps.find("gds read"), "{steps}");
+    }
+}
