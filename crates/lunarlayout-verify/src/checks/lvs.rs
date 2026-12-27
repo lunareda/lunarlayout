@@ -286,7 +286,7 @@ fn compare(
         } else {
             report.problems.push(format!(
                 "`{name}` has no contents on one side or on both, so only its pins were compared; \
-                 pass its netlist in `includes`, or name it in `black_boxes`"
+                 include a file with its circuit, or name it as a black box"
             ));
         }
     }

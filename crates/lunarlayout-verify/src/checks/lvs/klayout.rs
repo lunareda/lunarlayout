@@ -257,7 +257,7 @@ fn judge(report: &mut LvsReport, out: &ToolOutput, netlist: &DeckNetlist, black_
         } else {
             report.problems.push(format!(
                 "`{name}` has no contents in the schematic's netlist, so it was not compared; \
-                 pass its netlist in `includes`, or name it in `black_boxes`"
+                 include a file with its circuit, or name it as a black box"
             ));
         }
     }

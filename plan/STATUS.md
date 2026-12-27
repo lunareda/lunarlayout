@@ -3,6 +3,14 @@
 On 2026-12-26 FerroLayout became LunarLayout, FerroSchem LunarSchem, FerroSignal LunarWave and FerroMicro LunarEDA; the repository is `lunareda/lunarlayout`.
 
 ## Active focus
+- **Every command and option of the program tested (2026-12-27):** 70 scripted runs on Linux with Magic, Netgen, KLayout and
+  SKY130, and the window's own options by hand.
+  - `lvs` without `--cell` took the first circuit of the netlist, which after place and route is a standard cell. It now
+    compares the block, when the netlist has a circuit of its name.
+  - An option without its value, and a `--width` or `--height` that is no number, were ignored; they are errors now, and so is
+    a picture that is neither `.svg` nor `.png`.
+  - `--version`, `help` and `<command> --help` exist. A mistyped command is an error, where it opened a window.
+  - *Not checked:* macOS, Windows, GF180MCU and IHP rules.
 - **Version 0.5.2, labels that read on any background (2026-12-27):** the names on wells and other dark layers (SKY130 `VPB`, `VNB`)
   were almost the background's colour. A label keeps its layer's colour, made lighter or darker as far as reading it
   takes, on a more solid box. *Checked:* tests, clippy, and on screen in LunarSchem's desktop app on Linux.
