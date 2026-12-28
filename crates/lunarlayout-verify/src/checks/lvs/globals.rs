@@ -87,6 +87,15 @@ pub(super) fn pins_without_label(
     wanted.pins.difference(&found.pins).cloned().collect()
 }
 
+/// The cells of `netlist` that hold no parts.
+pub(super) fn empty_cells(netlist: &str) -> BTreeSet<String> {
+    let cells = Cell::all(&cards(netlist)).into_iter();
+    cells
+        .filter(|(_, c)| c.nets.is_empty() && c.places.is_empty())
+        .map(|(name, _)| name)
+        .collect()
+}
+
 /// Nets that are one net in `layout` but one of its own in several cells of `spice`, with the cells.
 ///
 /// So it is with a supply that parts name in a property: only the supply symbol of a testbench makes it
@@ -136,6 +145,11 @@ pub(super) fn kept_apart(spice: &str, layout: &str, top: &str) -> Vec<(String, V
     several
         .map(|(_, net, cells)| (net.to_owned(), cells))
         .collect()
+}
+
+/// The global nets of `spice`, by [`key`]. [`as_pins`] leaves no word about them.
+pub(super) fn names(spice: &str) -> BTreeSet<String> {
+    global_nets(&cards(spice))
 }
 
 /// `0`, and what `.GLOBAL` names.

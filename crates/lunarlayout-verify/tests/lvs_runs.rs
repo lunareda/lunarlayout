@@ -13,14 +13,19 @@ use lunarlayout_verify::{
 #[derive(Debug, Default)]
 struct Tools {
     klayout: ToolOutput,
-    /// What every file says after the PDK's set-up.
+    /// What every file but the PDK's set-up says.
     file: &'static str,
     requests: Mutex<Vec<ToolRequest>>,
 }
 
 impl ToolHost for Tools {
-    fn read_file(&self, _path: &str, _max: usize) -> Result<Vec<u8>, VerifyError> {
-        Ok(format!("lappend devices nfet\n{}", self.file).into_bytes())
+    fn read_file(&self, path: &str, _max: usize) -> Result<Vec<u8>, VerifyError> {
+        let text = if path.ends_with(".tcl") {
+            "lappend devices nfet\n"
+        } else {
+            self.file
+        };
+        Ok(text.as_bytes().to_vec())
     }
     fn resolve(&self, path: &str) -> Option<String> {
         Some(path.to_owned())
@@ -162,11 +167,19 @@ fn klayout(
     let circuit = |name: &str, device: &str| {
         format!("K(NFET MOS4) X({name} N(1 I(a)) N(2 I(b)) P(1 I(a)) P(2 I(b)) D(1 {device}))")
     };
-    let report = format!(
-        "#%lvsdb-klayout\nJ({})\nH({})\n{pairs}\n",
-        circuit("top", "D$nfet E(L 1)"),
-        circuit("TOP", "NFET I(M1) E(L 2)")
-    );
+    let layout = circuit("top", "D$nfet E(L 1)");
+    let netlist = circuit("TOP", "NFET I(M1) E(L 2)");
+    klayout_with(spice, (&layout, &netlist), pairs, log, exit_code)
+}
+
+fn klayout_with(
+    spice: &str,
+    (layout, netlist): (&str, &str),
+    pairs: &str,
+    log: &str,
+    exit_code: Option<i32>,
+) -> Result<LvsReport, VerifyError> {
+    let report = format!("#%lvsdb-klayout\nJ({layout})\nH({netlist})\n{pairs}\n");
     let tools = Tools {
         klayout: ToolOutput {
             exit_code,
@@ -238,6 +251,150 @@ fn klayout_matches_only_when_everything_agrees() -> Result<(), VerifyError> {
         d.map(|d| d.detail.as_str()),
         Some("L: layout 1, schematic 2")
     );
+    Ok(())
+}
+
+/// KLayout says that the netlists match when labels are swapped, missing or on loose metal.
+/// Every finished digital block has fillers in it. The deck for SKY130 drops them from the schematic only.
+#[test]
+fn a_filler_that_the_pdk_describes_as_empty_is_not_missing() -> Result<(), VerifyError> {
+    let filled = NETLIST.replace(".ends", "X2 a fill_1\n.ends");
+    let report = "#%lvsdb-klayout\nJ(K(NFET MOS4) X(top N(1 I(a)) N(2 I(b)) P(1 I(a)) P(2 I(b)) D(1 NFET)))\n\
+                  H(K(NFET MOS4) X(TOP N(1 I(A)) N(2 I(B)) P(1 I(A)) P(2 I(B)) D(1 NFET)))\n"
+        .to_owned()
+        + EQUAL;
+    let tools = Tools {
+        klayout: ToolOutput {
+            exit_code: Some(0),
+            log: SAYS_EQUAL.to_owned(),
+            files: [("report.lvsdb".to_owned(), report.into_bytes())].into(),
+            duration_ms: 1,
+        },
+        file: ".subckt fill_1 VPWR\n.ends\n",
+        ..Tools::default()
+    };
+    let (gds, options) = (gds()?, LvsOptions::default());
+    let run = |cell_netlists| {
+        let pdk = Pdk {
+            cell_netlists,
+            ..pdk("sky130A")
+        };
+        run_klayout_lvs(&tools, &gds, &pdk, "top", schematic(&filled), &options)
+    };
+    assert_eq!(run(Vec::new())?.status, LvsStatus::Incomplete);
+    let report = run(vec!["/pdk/cells.spice".to_owned()])?;
+    assert_eq!(report.status, LvsStatus::Match, "{report:?}");
+    let asked = tools.requests.lock().map(|r| r.first().cloned());
+    let args = asked.ok().flatten().map(|r| r.args).unwrap_or_default();
+    assert!(args.contains(&"purge=true".to_owned()), "{args:?}");
+    Ok(())
+}
+
+#[test]
+fn klayout_matches_only_with_every_pin_on_its_net() -> Result<(), VerifyError> {
+    // Two transistors side by side, the same but for the names of their nets.
+    let spice = ".subckt top a b y z\nXM1 y a 0 0 nfet L=1\nXM2 z b 0 0 nfet L=1\n.ends\n";
+    let circuit = |name: &str, nets: [&str; 6]| {
+        let names = (1..).zip(nets).filter(|(_, n)| !n.is_empty());
+        let nets: String = names.map(|(i, n)| format!("N({i} I('{n}')) ")).collect();
+        let part =
+            |id, d, g| format!("D({id} NFET I(M{id}) E(L 1) T(S 5) T(G {g}) T(D {d}) T(B 5))");
+        format!(
+            "K(NFET MOS4) X({name} {nets} {} {})",
+            part(1, 3, 1),
+            part(2, 4, 2)
+        )
+    };
+    let run = |labels, pairs: &str| {
+        let sides = (
+            circuit("top", labels),
+            circuit("TOP", ["A", "B", "Y", "Z", "0", ""]),
+        );
+        klayout_with(spice, (&sides.0, &sides.1), pairs, SAYS_EQUAL, Some(0))
+    };
+    let straight =
+        "Z(X(top TOP 1 Z(N(1 1 1) N(2 2 1) N(3 3 1) N(4 4 1) N(5 5 1) D(1 1 1) D(2 2 1))))";
+    // KLayout is free to pair the left one with the right one.
+    let crossed =
+        "Z(X(top TOP 1 Z(N(1 2 1) N(2 1 1) N(3 4 1) N(4 3 1) N(5 5 1) D(1 2 1) D(2 1 1))))";
+    for pairs in [straight, crossed] {
+        let good = run(["a", "b", "y", "z", "0", ""], pairs)?;
+        assert_eq!(good.status, LvsStatus::Match, "{good:?}");
+        // Both halves turned round are the same circuit.
+        let turned = run(["b", "a", "z", "y", "0", ""], pairs)?;
+        assert_eq!(turned.status, LvsStatus::Match, "{turned:?}");
+
+        let missing = run(["a", "", "y", "z", "0", ""], pairs)?;
+        let loose = run(["a", "", "y", "z", "0", "b"], pairs)?;
+        for report in [&missing, &loose] {
+            assert_eq!(report.status, LvsStatus::Mismatch, "{report:?}");
+            assert_eq!(report.difference_count, 1, "{report:?}");
+            let d = report.differences.first();
+            assert_eq!(d.map(|d| d.kind), Some(DifferenceKind::Pin));
+            assert_eq!(d.and_then(|d| d.schematic.as_deref()), Some("b"));
+        }
+        assert_ne!(missing.notes, loose.notes);
+    }
+    // The deck's own name for the substrate says nothing about the pin.
+    let spice = spice
+        .replace("top a b", "top vnb a b")
+        .replace(" 0 0 ", " vnb vnb ");
+    let labels = ["a", "b", "y", "z", "sub", ""];
+    let layout = format!("G(l1 sub) {}", circuit("top", labels));
+    let schematic = circuit("TOP", ["A", "B", "Y", "Z", "VNB", ""]);
+    let sides = (layout.as_str(), schematic.as_str());
+    let good = klayout_with(&spice, sides, straight, SAYS_EQUAL, Some(0))?;
+    assert_eq!(good.status, LvsStatus::Match, "{good:?}");
+    assert_eq!(good.notes.len(), 1, "{good:?}");
+
+    let swapped = run(["b", "a", "y", "z", "0", ""], straight)?;
+    assert_eq!(swapped.status, LvsStatus::Mismatch, "{swapped:?}");
+    let pins: Vec<_> = swapped
+        .differences
+        .iter()
+        .map(|d| (d.layout.as_deref(), d.schematic.as_deref()))
+        .collect();
+    assert_eq!(pins, [(Some("b"), Some("a")), (Some("a"), Some("b"))]);
+
+    // Halves of other sizes cannot change places.
+    let spice = NETLIST.replace(" a b\n", " a b y z\n");
+    let sized = |name, nets| circuit(name, nets).replacen("E(L 1)", "E(L 2)", 1);
+    let layout = sized("top", ["b", "a", "z", "y", "0", ""]);
+    let schematic = sized("TOP", ["A", "B", "Y", "Z", "0", ""]);
+    let sides = (layout.as_str(), schematic.as_str());
+    let turned = klayout_with(&spice, sides, straight, SAYS_EQUAL, Some(0))?;
+    assert_eq!(turned.status, LvsStatus::Mismatch, "{turned:?}");
+    assert_eq!(turned.difference_count, 4, "{turned:?}");
+    Ok(())
+}
+
+/// The label of a supply that the cells inside take from `.global` can lie on the net of a pin.
+#[test]
+fn klayout_finds_the_label_of_a_global_net_on_another_net() -> Result<(), VerifyError> {
+    let spice = ".global vdd\n.subckt top a b\nXM1 a b 0 0 nfet L=1\nXM2 vdd b 0 0 nfet L=1\n\
+                 X1 a child\n.ends\n.subckt child a\nXM1 vdd a 0 0 nfet L=1\n.ends\n";
+    let circuit = |name: &str, nets: [&str; 4]| {
+        let nets: String = (1..)
+            .zip(nets)
+            .map(|(i, n)| format!("N({i} I('{n}')) "))
+            .collect();
+        format!(
+            "K(NFET MOS4) X({name} {nets} D(1 NFET I(M1) E(L 1) T(S 4) T(G 2) T(D 1) T(B 4)) \
+             D(2 NFET I(M2) E(L 1) T(S 4) T(G 2) T(D 3) T(B 4)) \
+             D(3 NFET I(M3) E(L 1) T(S 4) T(G 1) T(D 3) T(B 4)))"
+        )
+    };
+    let pairs = "Z(X(top TOP 1 Z(N(1 1 1) N(2 2 1) N(3 3 1) N(4 4 1) D(1 1 1) D(2 2 1) D(3 3 1))))";
+    let schematic = circuit("TOP", ["A", "B", "VDD", "0"]);
+    for (labels, status) in [
+        (["a", "b", "vdd", "0"], LvsStatus::Match),
+        (["a,vdd", "b", "", "0"], LvsStatus::Mismatch),
+    ] {
+        let layout = circuit("top", labels);
+        let sides = (layout.as_str(), schematic.as_str());
+        let report = klayout_with(spice, sides, pairs, SAYS_EQUAL, Some(0))?;
+        assert_eq!(report.status, status, "{report:?}");
+    }
     Ok(())
 }
 

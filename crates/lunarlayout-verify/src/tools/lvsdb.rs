@@ -56,6 +56,9 @@ pub(crate) struct Part {
     pub class: String,
     pub name: Option<String>,
     pub parameters: Vec<(String, f64)>,
+    /// The net on each terminal of a device of the schematic, or on each pin of a cell by the pin's
+    /// number.
+    pub terminals: Vec<(String, u64)>,
 }
 
 /// One cell on one side. Parts are found by the numbers the pairs use.
@@ -104,6 +107,8 @@ pub(crate) struct CircuitPair {
 pub(crate) struct LvsDb {
     pub layout: BTreeMap<String, Circuit>,
     pub schematic: BTreeMap<String, Circuit>,
+    /// Names that the deck itself gives nets of the layout, such as `sky130_gnd` for the substrate.
+    pub deck_nets: BTreeSet<String>,
     /// The device models of the schematic, in small letters.
     pub schematic_devices: BTreeSet<String>,
     pub pairs: Vec<CircuitPair>,
@@ -125,6 +130,7 @@ pub(crate) fn parse_lvsdb(text: &str) -> Result<LvsDb, VerifyError> {
         bytes: body.as_bytes(),
         at: 0,
         items: 0,
+        with_terminals: false,
     };
     let mut db = LvsDb::default();
     let mut seen = [false; 3];
@@ -140,6 +146,8 @@ pub(crate) fn parse_lvsdb(text: &str) -> Result<LvsDb, VerifyError> {
                 if let Some(s) = seen.get_mut(side) {
                     *s = true;
                 }
+                // Those of the layout come with shapes, and nobody asks for them.
+                reader.with_terminals = side == 1;
                 let mut circuits = BTreeMap::new();
                 reader.each_group(|r, tag| {
                     match tag {
@@ -150,6 +158,9 @@ pub(crate) fn parse_lvsdb(text: &str) -> Result<LvsDb, VerifyError> {
                         "K" if side == 1 => {
                             let model = r.node(tag, 0)?.word(0).to_ascii_lowercase();
                             db.schematic_devices.insert(model);
+                        }
+                        "G" if side == 0 => {
+                            db.deck_nets.insert(r.node(tag, 0)?.word(1).to_owned());
                         }
                         "H" => db.message(&r.node(tag, 0)?),
                         _ => r.skip()?,
@@ -219,6 +230,12 @@ fn part(node: &Node, class: &str) -> Part {
         parameters: node
             .all("E")
             .filter_map(|e| Some((e.word(0).to_owned(), e.word(1).parse().ok()?)))
+            .collect(),
+        terminals: node
+            .groups
+            .iter()
+            .filter(|g| matches!(g.tag.as_str(), "T" | "P"))
+            .filter_map(|t| Some((t.word(0).to_owned(), t.word(1).parse().ok()?)))
             .collect(),
     }
 }
@@ -303,6 +320,8 @@ struct Reader<'a> {
     bytes: &'a [u8],
     at: usize,
     items: usize,
+    /// Whether to read the terminals of devices.
+    with_terminals: bool,
 }
 
 impl Reader<'_> {
@@ -409,6 +428,10 @@ impl Reader<'_> {
                     "" => {
                         self.skip()?;
                         node.words.push(String::new());
+                    }
+                    "T" if self.with_terminals && node.tag == "D" => {
+                        let child = self.node(&tag, depth + 1)?;
+                        node.groups.push(child);
                     }
                     "R" | "Q" | "Y" | "T" | "C" | "S" => self.skip()?,
                     _ => {

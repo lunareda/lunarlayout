@@ -21,11 +21,17 @@ pub(super) struct DeckNetlist {
     cells: BTreeMap<String, Cell>,
     /// Cells that are placed but not defined.
     missing: BTreeSet<String>,
+    /// `0` and what `.global` names, by [`key`].
+    globals: BTreeSet<String>,
+    /// Cells that are empty by nature, such as fillers, by [`key`].
+    fillers: BTreeSet<String>,
 }
 
 #[derive(Debug, Default)]
 struct Cell {
     name: String,
+    /// By [`key`], in order.
+    pins: Vec<String>,
     /// Net names by [`key`].
     nets: BTreeMap<String, String>,
     /// The words of every part, its name first.
@@ -81,6 +87,7 @@ impl DeckNetlist {
             waiting.extend(Names::of(&body.join("\n")).used);
             out.cell(body, &globals);
         }
+        out.globals = globals;
         out
     }
 
@@ -96,6 +103,7 @@ impl DeckNetlist {
         let mut nets = Nets::default();
         for pin in head_words.take_while(|w| !w.contains('=')) {
             nets.fixed.insert(key(pin));
+            cell.pins.push(key(pin));
             cell.nets.insert(key(pin), pin.to_owned());
         }
         nets.fixed.extend(globals.iter().cloned());
@@ -129,13 +137,28 @@ impl DeckNetlist {
     /// Cells nobody described: placed but not defined, or defined with nothing inside. `devices` are the
     /// models KLayout knew, which are written like cells in some PDKs.
     pub(super) fn without_contents(&self, devices: &BTreeSet<String>) -> Vec<String> {
-        let empty = self.cells.values().filter(|c| c.parts.is_empty());
+        let empty = self.empty();
+        let empty = empty.filter(|c| !self.fillers.contains(&key(&c.name)));
         self.missing
             .iter()
             .filter(|m| !devices.contains(*m))
             .cloned()
             .chain(empty.map(|c| c.name.clone()))
             .collect()
+    }
+
+    fn empty(&self) -> impl Iterator<Item = &Cell> {
+        self.cells.values().filter(|c| c.parts.is_empty())
+    }
+
+    /// Whether a cell with nothing inside is placed.
+    pub(super) fn has_empty(&self) -> bool {
+        self.empty().next().is_some()
+    }
+
+    /// Nothing is missing in those of `cells` that are empty here.
+    pub(super) fn add_fillers(&mut self, cells: BTreeSet<String>) {
+        self.fillers.extend(cells);
     }
 
     /// Write the top cell under the layout cell's name, so that the deck pairs the two top cells
@@ -181,6 +204,22 @@ impl DeckNetlist {
             .get(&key(klayout))
             .map_or(klayout, |c| &c.name)
             .to_owned()
+    }
+
+    /// The pins of a cell, by [`key`].
+    pub(super) fn pins(&self, cell: &str) -> impl Iterator<Item = &str> {
+        let cell = self.cells.get(&key(cell));
+        cell.into_iter().flat_map(|c| &c.pins).map(String::as_str)
+    }
+
+    /// Nets that were global before the cells got pins for them, by [`key`].
+    pub(super) fn add_globals(&mut self, names: BTreeSet<String>) {
+        self.globals.extend(names);
+    }
+
+    /// The global nets, by [`key`].
+    pub(super) fn globals(&self) -> impl Iterator<Item = &str> {
+        self.globals.iter().map(String::as_str)
     }
 
     pub(super) fn net_name(&self, cell: &str, klayout: &str) -> String {
