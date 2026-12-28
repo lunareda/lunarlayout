@@ -2,9 +2,13 @@
 # and header rules, the brand check (files and new commit messages) and the browser build.
 name: check
 
+# It runs on pull requests into main, once more on main after each merge (so the readme badge
+# shows main), and by hand (Actions > Run workflow) on any branch. Other pushes start nothing.
 on:
   push:
+    branches: [main]
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
