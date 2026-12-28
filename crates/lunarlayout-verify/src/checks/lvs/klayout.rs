@@ -73,8 +73,10 @@ pub fn run_klayout_lvs(
     for file in add_pdk_cells(host, pdk, &setup, &mut spice)? {
         report.notes.push(format!("cells taken from {file}"));
     }
+    let global_nets = globals::names(&spice);
     spice = globals::as_pins(&spice, schematic.cell);
     let mut netlist = DeckNetlist::new(&spice, schematic.cell);
+    netlist.add_globals(global_nets);
     if netlist.name_top_as(schematic.cell, cell) {
         report.notes.push(format!(
             "the schematic cell `{}` was compared with the layout cell `{cell}`",

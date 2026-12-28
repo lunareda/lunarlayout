@@ -147,6 +147,11 @@ pub(super) fn kept_apart(spice: &str, layout: &str, top: &str) -> Vec<(String, V
         .collect()
 }
 
+/// The global nets of `spice`, by [`key`]. [`as_pins`] leaves no word about them.
+pub(super) fn names(spice: &str) -> BTreeSet<String> {
+    global_nets(&cards(spice))
+}
+
 /// `0`, and what `.GLOBAL` names.
 fn global_nets(cards: &[String]) -> BTreeSet<String> {
     let mut globals = BTreeSet::from(["0".to_owned()]);

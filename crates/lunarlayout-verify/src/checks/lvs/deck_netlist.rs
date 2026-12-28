@@ -212,6 +212,11 @@ impl DeckNetlist {
         cell.into_iter().flat_map(|c| &c.pins).map(String::as_str)
     }
 
+    /// Nets that were global before the cells got pins for them, by [`key`].
+    pub(super) fn add_globals(&mut self, names: BTreeSet<String>) {
+        self.globals.extend(names);
+    }
+
     /// The global nets, by [`key`].
     pub(super) fn globals(&self) -> impl Iterator<Item = &str> {
         self.globals.iter().map(String::as_str)

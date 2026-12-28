@@ -355,6 +355,46 @@ fn klayout_matches_only_with_every_pin_on_its_net() -> Result<(), VerifyError> {
         .map(|d| (d.layout.as_deref(), d.schematic.as_deref()))
         .collect();
     assert_eq!(pins, [(Some("b"), Some("a")), (Some("a"), Some("b"))]);
+
+    // Halves of other sizes cannot change places.
+    let spice = NETLIST.replace(" a b\n", " a b y z\n");
+    let sized = |name, nets| circuit(name, nets).replacen("E(L 1)", "E(L 2)", 1);
+    let layout = sized("top", ["b", "a", "z", "y", "0", ""]);
+    let schematic = sized("TOP", ["A", "B", "Y", "Z", "0", ""]);
+    let sides = (layout.as_str(), schematic.as_str());
+    let turned = klayout_with(&spice, sides, straight, SAYS_EQUAL, Some(0))?;
+    assert_eq!(turned.status, LvsStatus::Mismatch, "{turned:?}");
+    assert_eq!(turned.difference_count, 4, "{turned:?}");
+    Ok(())
+}
+
+/// The label of a supply that the cells inside take from `.global` can lie on the net of a pin.
+#[test]
+fn klayout_finds_the_label_of_a_global_net_on_another_net() -> Result<(), VerifyError> {
+    let spice = ".global vdd\n.subckt top a b\nXM1 a b 0 0 nfet L=1\nXM2 vdd b 0 0 nfet L=1\n\
+                 X1 a child\n.ends\n.subckt child a\nXM1 vdd a 0 0 nfet L=1\n.ends\n";
+    let circuit = |name: &str, nets: [&str; 4]| {
+        let nets: String = (1..)
+            .zip(nets)
+            .map(|(i, n)| format!("N({i} I('{n}')) "))
+            .collect();
+        format!(
+            "K(NFET MOS4) X({name} {nets} D(1 NFET I(M1) E(L 1) T(S 4) T(G 2) T(D 1) T(B 4)) \
+             D(2 NFET I(M2) E(L 1) T(S 4) T(G 2) T(D 3) T(B 4)) \
+             D(3 NFET I(M3) E(L 1) T(S 4) T(G 1) T(D 3) T(B 4)))"
+        )
+    };
+    let pairs = "Z(X(top TOP 1 Z(N(1 1 1) N(2 2 1) N(3 3 1) N(4 4 1) D(1 1 1) D(2 2 1) D(3 3 1))))";
+    let schematic = circuit("TOP", ["A", "B", "VDD", "0"]);
+    for (labels, status) in [
+        (["a", "b", "vdd", "0"], LvsStatus::Match),
+        (["a,vdd", "b", "", "0"], LvsStatus::Mismatch),
+    ] {
+        let layout = circuit("top", labels);
+        let sides = (layout.as_str(), schematic.as_str());
+        let report = klayout_with(spice, sides, pairs, SAYS_EQUAL, Some(0))?;
+        assert_eq!(report.status, status, "{report:?}");
+    }
     Ok(())
 }
 

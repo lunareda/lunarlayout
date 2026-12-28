@@ -9,10 +9,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use super::{deck_netlist::DeckNetlist, key};
-use crate::lvsdb::{Circuit, CircuitPair, LvsDb};
+use crate::lvsdb::{Circuit, CircuitPair, LvsDb, Part};
 
-/// Most rounds of [`tell_apart`]. Each looks one part further from the pins.
-const MAX_ROUNDS: usize = 200;
+/// Most parts that [`tell_apart`] looks at, over all its rounds: some seconds.
+const MAX_LOOKS: usize = 100_000_000;
 
 /// A pin of the schematic whose net has not its name in the layout.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,12 +153,16 @@ fn same_circuit_with_labels(
         })
         .filter(|(_, names)| !names.is_empty())
         .collect();
-    tell_apart(circuit, &own) == tell_apart(circuit, &drawn)
+    let own = tell_apart(circuit, &own);
+    own.is_some() && own == tell_apart(circuit, &drawn)
 }
 
 /// A number for each net that says what it is called and what is around it, in order. Equal lists mean that
-/// both sets of names fit the same circuit.
-fn tell_apart(circuit: &Circuit, names: &BTreeMap<u64, Vec<String>>) -> Vec<u64> {
+/// both sets of names fit the same circuit. `None` when that would take too long.
+///
+/// Each round looks one part further from the names, until no more nets differ. Nets that look the same from
+/// everywhere, though no way of turning the circuit round exchanges them, are not told apart.
+fn tell_apart(circuit: &Circuit, names: &BTreeMap<u64, Vec<String>>) -> Option<Vec<u64>> {
     let mut nets: BTreeMap<u64, u64> = circuit
         .nets
         .keys()
@@ -168,18 +172,24 @@ fn tell_apart(circuit: &Circuit, names: &BTreeMap<u64, Vec<String>>) -> Vec<u64>
         .devices
         .values()
         .chain(circuit.cells.values())
+        .map(|part| (part, size(part)))
         .collect();
     let mut kinds = 0;
-    for _ in 0..MAX_ROUNDS {
+    let mut looks = 0;
+    loop {
+        looks += parts.len();
+        if looks > MAX_LOOKS {
+            return None;
+        }
         let mut around: BTreeMap<u64, Vec<(&str, u64)>> = BTreeMap::new();
-        for part in &parts {
+        for (part, size) in &parts {
             let mut ends: Vec<(&str, u64)> = part
                 .terminals
                 .iter()
                 .map(|(end, net)| (role(end), nets.get(net).copied().unwrap_or_default()))
                 .collect();
             ends.sort_unstable();
-            let part_number = number(&(&part.class, &ends));
+            let part_number = number(&(&part.class, size, &ends));
             for (end, net) in &part.terminals {
                 let list = around.entry(*net).or_default();
                 list.push((role(end), part_number));
@@ -197,6 +207,19 @@ fn tell_apart(circuit: &Circuit, names: &BTreeMap<u64, Vec<String>>) -> Vec<u64>
         kinds = now;
     }
     let mut out: Vec<u64> = nets.into_values().collect();
+    out.sort_unstable();
+    Some(out)
+}
+
+/// What makes two parts of one model different. Two resistors of other values cannot change places.
+fn size(part: &Part) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = part
+        .parameters
+        .iter()
+        .map(|(name, value)| (name.to_ascii_uppercase(), format!("{value:.6e}")))
+        // Of the drawing around source and drain, which a schematic gives for some parts only.
+        .filter(|(name, _)| !matches!(name.as_str(), "AS" | "AD" | "PS" | "PD"))
+        .collect();
     out.sort_unstable();
     out
 }
