@@ -8,6 +8,19 @@ that Magic made no pin of caused mismatches, now retried with every label as a p
 names them. Checked: crate tests, the full PDK suite of LunarSchem (36 of 36). Not in a release.
 
 ## Active focus
+- **Version 0.5.4, KLayout's LVS compares the pins too (2026-12-28):** the PDKs' decks pair nets by what is on them, so two swapped
+  pins, a pin without a label and a label on the wrong metal were all a match. The labels are now held against the schematic's
+  pins (`checks/lvs/pins.rs`), and a match with a wrong pin is a mismatch that names it. A symmetric circuit whose halves KLayout
+  pairs crosswise still matches. A pin on the substrate, whose label a deck does not read (`VNB` in SKY130's cells), gets a note.
+  - Filler and well tap cells no longer make every finished digital block differ: SKY130's deck dropped them from the schematic
+    only. What the PDK's own netlist describes as empty is not missing.
+  - A capacitor whose area is right is no longer listed among the differences, for its capacitance.
+  - *Checked:* tests, clippy, and through LunarSchem's command line on Linux with KLayout 0.28 and 0.30: a SKY130 op-amp stage with
+    eight kinds of wrong labels, 20 example layouts, and 16 standard cells each of SKY130 and IHP against Netgen.
+    *Not checked:* macOS, Windows, on screen in this app.
+  - *Known:* GF180's newest deck compares the pins of the top cell itself and does not know the well pins of its standard cells
+    (`VNW`, `VPW`). IHP's newest deck reads transistors only as `M`, not as `X`, so a schematic from its symbols is "not complete";
+    Netgen compares both. SKY130's deck reads labels from the label layers (`68/5`), not the pin layers (`68/16`), and a note says so.
 - **Version 0.5.3, checks that agree with the tools (2026-12-28):** fixes found by checking every cell of the three
   PDKs, and a warning when Magic reads the connections of a GDSII file differently with all cells merged.
   *Checked:* the full checks here and every PDK cell on macOS. *Not checked:* Linux, Windows.
@@ -51,7 +64,7 @@ names them. Checked: crate tests, the full PDK suite of LunarSchem (36 of 36). N
   LunarSchem gets it with a new tag.
 The layout editor for the 29 December 2026 release: [editor-plan.md](./editor-plan.md),
 [ADR 0001](./adr/0001-layout-editor.md). All slices are done, and so are the ten features of its second part, tagged
-`v0.4.0`. The newest tag is `v0.5.3`.
+`v0.4.0`. The newest tag is `v0.5.3`; `v0.5.4` follows the merge of this version.
 
 ## Version 0.5.0: the name is LunarLayout (2026-12-26)
 - The repository, the crates, the program, the names on screen and the icon changed; nothing else did.

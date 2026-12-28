@@ -56,6 +56,8 @@ repository. The license is GPL-3.0-or-later.
   on dark layers (`v0.5.2`); check answers corrected on the PDK libraries and tools ended when the
   app that started them stops (`v0.5.3`, 28 December). Fixes from testing every command line
   option, and a new readme.
+- After the public start: KLayout's LVS compares the names of the pins, and filler cells are no
+  difference any more (`v0.5.4`, 28 December).
 
 ## Before the public start
 

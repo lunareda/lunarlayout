@@ -6,12 +6,16 @@
 //!
 //! The decks disagree on how to end: one fails on a mismatch, the others report success. So a match needs
 //! three witnesses that agree: the exit code, the deck's closing words and every single pair in the report.
+//! None of them speaks of the pins' names, so those are compared here (`pins.rs`).
 
 use std::collections::BTreeMap;
 
 use super::{
     LvsOptions, LvsReport, LvsStatus, SchematicNetlist, SideCounts, add_pdk_cells, append,
-    deck_netlist::DeckNetlist, globals, read_text,
+    deck_netlist::DeckNetlist,
+    globals,
+    pins::{Why, WrongPin, wrong_pins},
+    read_text,
 };
 use crate::drc::klayout_errors;
 use crate::files::{LayoutFormat, LayoutSource};
@@ -77,6 +81,12 @@ pub fn run_klayout_lvs(
             schematic.cell
         ));
     }
+    if netlist.has_empty() {
+        // What the PDK itself describes as empty is complete: fillers and well taps.
+        for file in &pdk.cell_netlists {
+            netlist.add_fillers(globals::empty_cells(&read_text(host, file)?));
+        }
+    }
     if netlist.joined > 0 {
         report.notes.push(format!(
             "{} sources of 0 V were taken as plain wires",
@@ -115,8 +125,24 @@ pub fn run_klayout_lvs(
     request.outputs = vec![REPORT.to_owned(), LAYOUT_NETLIST.to_owned()];
     let out = host.run(&request)?;
     judge(&mut report, &out, &netlist, &options.black_boxes);
+    if pdk.name.starts_with("sky130") && has_unnamed_pin(&report) {
+        report.notes.push(
+            "KLayout's deck for SKY130 reads labels from the label layers, such as 68/5 for metal 1, not \
+             from the pin layers, such as 68/16"
+                .to_owned(),
+        );
+    }
     report.explain_nets_kept_apart(&schematic);
     Ok(report)
+}
+
+/// Whether a net has no label where the schematic has a pin. KLayout writes `$7` for such a net.
+fn has_unnamed_pin(report: &LvsReport) -> bool {
+    let mut pins = report
+        .differences
+        .iter()
+        .filter(|d| d.kind == DifferenceKind::Pin && d.schematic.is_some());
+    pins.any(|d| d.layout.as_ref().is_none_or(|l| l.starts_with('$')))
 }
 
 /// What the decks have to be told. They name the same things differently; a variable a deck does not
@@ -150,6 +176,9 @@ fn deck_variables(pdk: &Pdk, cell: &str, netlist: &DeckNetlist) -> BTreeMap<Stri
             ("convert_subckts", "true"),
             ("schematic_simplify", "true"),
             ("scale", "true"),
+            // The deck drops empty cells, such as fillers, from the schematic only. Without this each of
+            // them counts as a difference.
+            ("purge", "true"),
         ]);
     } else if let Some(variant) = pdk.name.strip_prefix("gf180mcu") {
         // The variants differ in their metal layers; the deck's default is none of them.
@@ -311,9 +340,63 @@ fn judge(report: &mut LvsReport, out: &ToolOutput, netlist: &DeckNetlist, black_
             .problems
             .push("there are no devices to compare".to_owned());
     }
-    if report.problems.is_empty() {
-        report.status = LvsStatus::Match;
+    if !report.problems.is_empty() {
+        return;
     }
+    let wrong = top.map(|t| wrong_pins(&db, t, netlist)).unwrap_or_default();
+    let (unknown, wrong): (Vec<_>, Vec<_>) = wrong.into_iter().partition(|p| p.why == Why::Unknown);
+    for pin in unknown {
+        report.notes.push(format!(
+            "`{}` is on the substrate, whose label the deck does not read, so its name was not checked",
+            pin.schematic
+        ));
+    }
+    if wrong.is_empty() {
+        report.status = LvsStatus::Match;
+    } else {
+        pins_differ(report, wrong);
+    }
+}
+
+/// All is equal but the names of these pins.
+fn pins_differ(report: &mut LvsReport, wrong: Vec<WrongPin>) {
+    let list = |why: Why| {
+        let pins = wrong.iter().filter(|p| p.why == why);
+        let names: Vec<String> = pins.map(|p| format!("`{}`", p.schematic)).collect();
+        (!names.is_empty()).then(|| names.join(", "))
+    };
+    if let Some(pins) = list(Why::Swapped) {
+        report.notes.push(format!(
+            "the parts and their connections are the same, but labels are on the wrong nets: {pins}. \
+             Put each label on the net of its pin, or correct the schematic"
+        ));
+    }
+    if let Some(pins) = list(Why::NoLabel) {
+        report.notes.push(format!(
+            "the parts and their connections are the same, but no net of the circuit has the \
+             label {pins} in the layout. Label these nets"
+        ));
+    }
+    if let Some(pins) = list(Why::Loose) {
+        report.notes.push(format!(
+            "the label of {pins} is on metal that is not connected to any part of the layout"
+        ));
+    }
+    "Netlists match, but the pins do not.".clone_into(&mut report.result);
+    let mut found = Details::default();
+    let (cell, layout_cell) = (report.schematic_cell.clone(), report.layout_cell.clone());
+    for pin in wrong {
+        found.push(
+            (&cell, &layout_cell),
+            DifferenceKind::Pin,
+            pin.layout,
+            Some(pin.schematic),
+            String::new(),
+        );
+    }
+    report.status = LvsStatus::Mismatch;
+    report.difference_count = found.total;
+    report.differences = found.differences;
 }
 
 /// The differences inside one pair of cells, in the same form as Netgen's.
@@ -460,6 +543,8 @@ fn sizes(a: &Part, b: &Part) -> String {
         .filter(|(name, _, y)| match name.to_ascii_uppercase().as_str() {
             // Measured around source and drain in the layout; the decks do not compare them.
             "AS" | "AD" | "PS" | "PD" => false,
+            // Follows from the area. A deck that is given the size takes any number for it.
+            "C" if other("A").is_some_and(|area| area != 0.0) => false,
             // Follow from the size, and a schematic often leaves them out.
             "R" | "C" | "A" | "P" => *y != 0.0,
             _ => true,
