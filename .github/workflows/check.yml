@@ -2,9 +2,13 @@
 # and header rules, the brand check (files and new commit messages) and the browser build.
 name: check
 
+# It runs on pull requests into main, once more on main after each merge (so the readme badge
+# shows main), and by hand (Actions > Run workflow) on any branch. Other pushes start nothing.
 on:
   push:
+    branches: [main]
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -29,8 +33,8 @@ jobs:
 
       - name: Install Rust
         run: |
-          rustup toolchain install stable --profile minimal -c clippy,rustfmt -t wasm32-unknown-unknown
-          rustup default stable
+          # The version in rust-toolchain.toml.
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal -c clippy,rustfmt -t wasm32-unknown-unknown
 
       - uses: actions/cache@v4
         with:

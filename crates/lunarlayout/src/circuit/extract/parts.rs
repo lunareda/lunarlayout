@@ -90,7 +90,7 @@ impl Extraction {
                     part: Part {
                         names: self.placed_as(at),
                         width: (width > 0.0).then_some(width * self.dbu_um),
-                        length: (width > 0.0).then(|| area / width * self.dbu_um),
+                        length: (width > 0.0).then_some(area / width * self.dbu_um),
                         ..Part::new(kind, pins)
                     },
                     outline: gate,
