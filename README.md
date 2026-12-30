@@ -5,10 +5,10 @@
 
 # LunarLayout
 
-**An IC layout editor for open-source silicon.**
+**Open-source physical design and verification for integrated circuits.**
 
-Draw a chip layout with the rules of an open PDK, compare it with its schematic, and check it with DRC, LVS and extraction.<br>
-A desktop app, a command line and a set of Rust crates.
+Edit GDSII layouts, check design rules, compare connectivity with a schematic and extract parasitics.<br>
+Use the desktop editor, automate checks from the command line or build on the Rust libraries.
 
 [![Checks](https://github.com/lunareda/lunarlayout/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/lunareda/lunarlayout/actions/workflows/check.yml)
 [![Version](https://img.shields.io/github/v/tag/lunareda/lunarlayout?label=version&color=d3869b)](https://github.com/lunareda/lunarlayout/tags)
@@ -24,23 +24,27 @@ A desktop app, a command line and a set of Rust crates.
 
 </div>
 
-LunarLayout is the layout editor inside [LunarSchem](https://github.com/lunareda/lunarschem), and it also works on its own.
+In [LunarSchem](https://github.com/lunareda/lunarschem), select a transistor in the schematic to
+find it in LunarLayout. The standalone editor lets you inspect and edit a layout without opening a schematic.
 
 <div align="center">
 <img src=".github/readme/app.webp" width="720" alt="The LunarLayout app with a chip open: a block of standard cells with a small output stage below it, the drawing tools at the top and the layer list at the right"><br>
 <sub>The app of its own, with a finished SKY130 chip from the examples</sub>
 </div>
 
-## What it does
+## Draw and verify a layout
 
-- **Draws with the PDK's rules.** Wires, vias, transistors, resistors and capacitors follow SKY130, GF180MCU or
-  IHP SG13G2, which are built in. Live DRC marks width, spacing, area and enclosure errors while you draw.
-- **Works from the schematic.** Place the devices of a netlist with their sizes, see which nets still need a wire, and
-  spot shorts as they happen. In LunarSchem, pick a transistor in the schematic and it is marked in the layout.
-- **Runs the full checks.** DRC with Magic or KLayout, LVS with Magic and Netgen or with KLayout, and parasitic extraction
-  with Magic, all with the PDK's own rules.
-- **Saves without loss.** What it does not understand in a GDSII file is kept and written back.
-- **Scripts well.** Every edit is a command, so the command line, scripts and agents can do what the mouse does, and undo it.
+- **Draw with process rules.** Place transistors, resistors, capacitors, wires and vias using built-in
+  rules for SKY130, GF180MCU or IHP SG13G2. Live design rule checks (DRC) flag width, spacing,
+  area and enclosure errors while you draw.
+- **Work from a schematic.** Place devices at the sizes specified in the netlist, identify missing
+  connections and spot shorts as you route.
+- **Check the finished layout.** Run the process design kit's DRC rules with Magic or KLayout.
+  Compare layout versus schematic (LVS) with Magic and Netgen or with KLayout.
+- **Extract parasitics.** Use Magic to generate an extracted netlist. In LunarSchem,
+  [compare simulations with and without the layout's wiring](https://docs.lunareda.org/guides/layout/#simulate-with-the-layouts-wires).
+- **Preserve GDSII records.** The writer keeps records the editor does not interpret.
+- **Script edits.** The editor, command line, scripts and agents use the same undoable commands.
 
 | Format | Read | Write |
 | :--- | :---: | :---: |
@@ -50,8 +54,8 @@ LunarLayout is the layout editor inside [LunarSchem](https://github.com/lunareda
 
 ## Get it
 
-LunarLayout is built into every [LunarSchem download](https://github.com/lunareda/lunarschem/releases/latest). The app of
-its own is built from source, with [Rust](https://rustup.rs) 1.89 or newer.
+Every [LunarSchem download](https://github.com/lunareda/lunarschem/releases/latest) includes LunarLayout.
+To install the standalone editor from source, use [Rust](https://rustup.rs) 1.89 or newer.
 
 ```sh
 cargo install --git https://github.com/lunareda/lunarlayout lunarlayout-app
@@ -100,10 +104,16 @@ The [guide](docs/guide.md) shows how to draw, wire and check a layout in the win
 | [`lunarlayout-verify`](crates/lunarlayout-verify) | DRC, LVS and extraction through Magic, KLayout and Netgen |
 | [`lunarlayout-egui`](crates/lunarlayout-egui) | The layout canvas and its tools as an egui widget |
 
-## What comes next
+## Project direction
 
-Faster loading of very large GDSII files, OASIS files, and wires that follow the schematic.
-[`plan/STATUS.md`](plan/STATUS.md) says where the work stands.
+The [LunarEDA roadmap](https://github.com/lunareda/.github/blob/main/ROADMAP.md) calls for
+layouts that preserve matching and symmetry as device sizes change. We plan to evaluate placement
+and routing suggestions against fresh extraction and post-layout simulations.
+
+Other goals include faster loading of large GDSII files, OASIS support and routing guided by the
+schematic. See the [development notes](plan/STATUS.md) for progress and the
+[PDK compatibility report](https://docs.lunareda.org/reference/pdk-compatibility/) for current
+verification results and known limitations.
 
 ## Contributing
 

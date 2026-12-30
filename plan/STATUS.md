@@ -8,6 +8,8 @@ that Magic made no pin of caused mismatches, now retried with every label as a p
 names them. Checked: crate tests, the full PDK suite of LunarSchem (36 of 36). Not in a release.
 
 ## Active focus
+- **README:** updated `README.md` to cover standalone and integrated verification and link the
+  LunarEDA 2027–2028 roadmap and PDK compatibility report.
 - **Version 0.5.4, KLayout's LVS compares the pins too (2026-12-28):** the PDKs' decks pair nets by what is on them, so two swapped
   pins, a pin without a label and a label on the wrong metal were all a match. The labels are now held against the schematic's
   pins (`checks/lvs/pins.rs`), and a match with a wrong pin is a mismatch that names it. A symmetric circuit whose halves KLayout
